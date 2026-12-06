@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace Model.Tasks
 {
@@ -14,6 +14,13 @@ namespace Model.Tasks
 
         // 拆垛工位尾号：拆垛机 1、拆垛机 2（如 6105 / 6106）
         public const int DestackSide2 = 6;
+
+        /// <summary>按托盘条码首位识别类型。3、7 为川字型，其余有效条码为田字型。</summary>
+        public static PalletType GetPalletType(string palletNo)
+        {
+            if (string.IsNullOrWhiteSpace(palletNo)) return PalletType.Unknown;
+            return palletNo[0] is '3' or '7' ? PalletType.Chuan : PalletType.Tian;
+        }
 
         /// <summary>工位号 → 任务组（按站群号百位段：61/62→组1，63/64→组2，65/66→组3，67→组4）</summary>
         /// <param name="stationNo">工位号，如 6105、6206、6705</param>
@@ -121,26 +128,6 @@ namespace Model.Tasks
             return stations;
         }
 
-        /// <summary>PLC 设备编码 → 该 PLC 负责的全部拆垛工位号（组4 只有 6705 / 6706）</summary>
-        /// <param name="plccode">PLC 设备编码，如 PLC1</param>
-        public static List<int> GetDestackStations(string plccode)
-        {
-            List<int> stations = new List<int>();
-            switch (plccode)
-            {
-                case "PLC1":
-                    return GetDestackStations(TaskGroup.Group1);
-                case "PLC2":
-                    return GetDestackStations(TaskGroup.Group2);
-                case "PLC3":
-                    return GetDestackStations(TaskGroup.Group3);
-                case "PLC4":
-                    return GetDestackStations(TaskGroup.Group4);
-                default:
-                    return stations;
-            }
-        }
-
         /// <summary>任务组 → 组内叠盘机工位号（每台 PLC 一组叠盘机：xx07 / xx08；组1~组3 由两车共用，组4 归车7 独享）</summary>
         /// <param name="group">任务组</param>
         public static int[] GetStackerStations(TaskGroup group)
@@ -157,27 +144,6 @@ namespace Model.Tasks
                     return new int[] { 6707, 6708 };
                 default:
                     return new int[] { };
-            }
-        }
-
-        /// <summary>工位号 → 该 PLC 内 DB600 的段下标（61xx/63xx/65xx/67xx → 0，62xx/64xx/66xx → 1）</summary>
-        /// <param name="stationNo">工位号</param>
-        public static int GetSegmentIndexByStation(int stationNo)
-        {
-            if (!IsDestackStation(stationNo))
-            {
-                return -1;
-            }
-
-            switch (stationNo / 100)
-            {
-                case 61:
-                case 63:
-                case 65:
-                case 67:
-                    return 0;
-                default:
-                    return 1;
             }
         }
 
@@ -225,90 +191,6 @@ namespace Model.Tasks
             }
         }
 
-        /// <summary>
-        /// 任务组 → 公共行程范围的目标点（《小车分组》表，相邻两车共用）：
-        /// 组1 = 6107/6108/6103/6201，组2 = 6307/6308/6303/6401，
-        /// 组3 = 6507/6508/6503/6607，组4 = 6707/6603。
-        /// <para>目前只作记录：判断相邻车冲突时用的是「车是否已经推进到回叠盘机/拣选口阶段」，
-        /// 等 RGV 协议（实时位置）定了，再用这组目标点做精确范围判断。</para>
-        /// </summary>
-        /// <param name="group">任务组</param>
-        public static int[] GetPublicRangeStations(TaskGroup group)
-        {
-            switch (group)
-            {
-                case TaskGroup.Group1:
-                    return new int[] { 6107, 6108, 6103, 6201 };
-                case TaskGroup.Group2:
-                    return new int[] { 6307, 6308, 6303, 6401 };
-                case TaskGroup.Group3:
-                    return new int[] { 6507, 6508, 6503, 6607 };
-                case TaskGroup.Group4:
-                    return new int[] { 6707, 6603 };
-                default:
-                    return new int[] { };
-            }
-        }
-
-        /// <summary>
-        /// 任务组 + 本车 → 公共行程范围内的相邻冲突车（《小车分组》表的「相邻车冲突点」）：
-        /// 组1 车1↔车2、组2 车3↔车4、组3 车5↔车6、组4 车6↔车7（车6 属组3、车7 属组4，跨组冲突）。
-        /// </summary>
-        /// <param name="group">任务组</param>
-        /// <param name="rgvNo">本车设备编码，如 RGV01</param>
-        public static string[] GetAdjacentRgvNos(TaskGroup group, string rgvNo)
-        {
-            switch (group)
-            {
-                case TaskGroup.Group1:
-                    if (rgvNo == "RGV01")
-                    {
-                        return new string[] { "RGV02" };
-                    }
-
-                    if (rgvNo == "RGV02")
-                    {
-                        return new string[] { "RGV01" };
-                    }
-
-                    return new string[] { };
-                case TaskGroup.Group2:
-                    if (rgvNo == "RGV03")
-                    {
-                        return new string[] { "RGV04" };
-                    }
-
-                    if (rgvNo == "RGV04")
-                    {
-                        return new string[] { "RGV03" };
-                    }
-
-                    return new string[] { };
-                case TaskGroup.Group3:
-                    if (rgvNo == "RGV05")
-                    {
-                        return new string[] { "RGV06" };
-                    }
-
-                    if (rgvNo == "RGV06")
-                    {
-                        // 车6 同时和组3 的车5、组4 的车7 冲突
-                        return new string[] { "RGV05", "RGV07" };
-                    }
-
-                    return new string[] { };
-                case TaskGroup.Group4:
-                    if (rgvNo == "RGV07")
-                    {
-                        return new string[] { "RGV06" };
-                    }
-
-                    return new string[] { };
-                default:
-                    return new string[] { };
-            }
-        }
-
         /// <summary>工位号 → 所属站群的拣选口工位号（xx01），如 6205 → 6201</summary>
         /// <param name="stationNo">工位号</param>
         public static int GetPickStationByStation(int stationNo)
@@ -316,19 +198,5 @@ namespace Model.Tasks
             return (stationNo / 100) * 100 + 1;
         }
 
-        /// <summary>
-        /// 拆垛工位 → 叠盘机块下标：尾号 5（xx05）对应叠盘机【0】（xx07），尾号 6（xx06）对应【1】（xx08）。
-        /// DB500 叠盘机垒托盘块【0】基址 148、【1】基址 160。
-        /// </summary>
-        /// <param name="stationNo">拆垛工位号，如 6105、6106</param>
-        public static int GetStackerIndexByDestackStation(int stationNo)
-        {
-            if (stationNo % 10 == DestackSide1)
-            {
-                return 0;
-            }
-
-            return 1;
-        }
     }
 }

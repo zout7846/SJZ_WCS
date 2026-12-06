@@ -45,6 +45,7 @@ namespace SJZ_WCS.Controllers
             [FromQuery] LogCategory? category = null,
             [FromQuery] LogRiskLevel? riskLevel = null,
             [FromQuery] string? module = null,
+            [FromQuery(Name = "action")] string? actionName = null,
             [FromQuery] string? keyword = null,
             [FromQuery] DateTime? from = null,
             [FromQuery] DateTime? to = null,
@@ -59,6 +60,7 @@ namespace SJZ_WCS.Controllers
             if (category.HasValue) query = query.Where(x => x.logcategory == category.Value);
             if (riskLevel.HasValue) query = query.Where(x => x.risklevel == riskLevel.Value);
             if (!string.IsNullOrWhiteSpace(module)) query = query.Where(x => x.module == module);
+            if (!string.IsNullOrWhiteSpace(actionName)) query = query.Where(x => x.action == actionName);
             if (!string.IsNullOrWhiteSpace(keyword))
             {
                 query = query.Where(x => x.content.Contains(keyword!) || x.detail.Contains(keyword!));

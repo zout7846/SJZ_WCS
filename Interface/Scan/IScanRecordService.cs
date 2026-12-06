@@ -7,14 +7,21 @@ namespace Interface.Scan
     /// </summary>
     public interface IScanRecordService
     {
+        /// <summary>检查站群对应的 PLC 会话、心跳和 DB500 扫码标志读取。</summary>
+        Task<ScanReportResult> CheckConnectionAsync(int stationGroup, CancellationToken cancellationToken);
+
         /// <summary>
-        /// 接收一条扫码上报：校验 5 个字段、按追溯码 + 内部管理码判重、写入 scanrecord 表。
+        /// 保存视觉扫码信息，等待 WMS 返回后再决定是否写入 PLC。
         /// </summary>
-        /// <param name="request">对端上报的 5 个字段</param>
+        /// <param name="request">站群、识别结果和扫码信息</param>
         /// <param name="sourceIp">上报方 IP（Controller 从请求连接取值，可为空）</param>
         /// <param name="cancellationToken">取消令牌</param>
-        /// <returns>处理结果（含错误码、记录主键、是否重复）</returns>
+        /// <returns>处理结果，含扫码记录主键</returns>
         Task<ScanReportResult> ReportAsync(ScanReportRequest request, string sourceIp,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>根据扫码记录补录数据，或使用独立的 WMS 参数回传实绩。</summary>
+        Task<ScanReportResult> ResendAsync(long recordId, ScanReportRequest request,
             CancellationToken cancellationToken = default);
     }
 }

@@ -1,67 +1,40 @@
+using Interface.Logs;
+using Interface.PLC;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Model.Logs;
+using Model.Tasks;
 
-namespace Service.RGV
+namespace Service.RGV;
+
+/// <summary>每台车独立采集 RGV 协议状态。TCP 相机由接货核验按需触发。</summary>
+public sealed class RgvBackgroundService(
+    IConfiguration configuration, ILogService logs, RgvService rgv, IPlcService plc)
 {
-    /// <summary>
-    /// RGV 业务后台服务：RGV 通讯协议（S7 地址表）现场还没给，业务逻辑无法先写，
-    /// 这里先按配置空跑一个循环占位；协议确定后在本服务的循环里补 RGV 任务下发/状态采集即可。
-    /// <para>
-    /// 配置：<c>RgvSettings:Enabled</c>（默认 true）、<c>RgvSettings:IntervalMs</c>（默认 1000ms）。
-    /// 不产生任何模拟数据。
-    /// </para>
-    /// </summary>
-    public class RgvBackgroundService : BackgroundService
+    public Task RunPhaseAsync(TaskGroup group, CancellationToken token)
     {
-        private readonly IConfiguration _configuration;
-        private readonly ILogger<RgvBackgroundService> _logger;
-
-        /// <summary>
-        /// 构造 RGV 业务后台服务。
-        /// </summary>
-        /// <param name="configuration">应用配置</param>
-        /// <param name="logger">进程日志</param>
-        public RgvBackgroundService(IConfiguration configuration, ILogger<RgvBackgroundService> logger)
+        int intervalMs = Math.Max(100, configuration.GetValue("RgvSettings:IntervalMs", 250));
+        List<Task> loops = new();
+        foreach (string name in TaskGroupHelper.GetRgvNos(group))
         {
-            _configuration = configuration;
-            _logger = logger;
+            if (plc.GetConfig(name) != null)
+                loops.Add(PollRgvAsync(name, intervalMs, token));
         }
+        return Task.WhenAll(loops);
+    }
 
-        /// <summary>空循环：等 RGV 协议确定后在此写业务，当前只保持服务节奏。</summary>
-        /// <param name="stoppingToken">应用停止令牌</param>
-        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    private async Task PollRgvAsync(string name, int intervalMs, CancellationToken token)
+    {
+        if (!configuration.GetValue("RgvSettings:Enabled", true)) return;
+        while (!token.IsCancellationRequested)
         {
-            bool enabled = _configuration.GetValue("RgvSettings:Enabled", true);
-            if (enabled == false)
+            try { await rgv.RefreshAsync(name, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (Exception ex)
             {
-                _logger.LogInformation("RGV 业务服务已关闭（RgvSettings:Enabled=false）");
-                return;
+                logs.WriteException(LogCategory.System, LogRiskLevel.High, name,
+                    "Poll", "RGV 状态采集异常", ex);
             }
-
-            int intervalMs = _configuration.GetValue("RgvSettings:IntervalMs", 1000);
-            if (intervalMs < 100)
-            {
-                intervalMs = 100;
-            }
-
-            _logger.LogInformation("RGV 业务服务启动（协议未确定，暂为空循环）：间隔 {Interval}ms", intervalMs);
-
-            while (stoppingToken.IsCancellationRequested == false)
-            {
-                try
-                {
-                    await Task.Delay(intervalMs, stoppingToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-
-                /// TODO RGV 协议确定后在这里补：读 RGV 状态、下发搬运任务、处理到位/完成信号。
-            }
-
-            _logger.LogInformation("RGV 业务服务已停止");
+            await Task.Delay(intervalMs, token);
         }
     }
 }

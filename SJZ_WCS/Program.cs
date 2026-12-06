@@ -7,21 +7,17 @@ using Scalar.AspNetCore;
 using SJZ_WCS.Config;
 using SJZ_WCS.Middleware;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-/// 日志：只输出控制台。Windows 上默认还会注册 EventLog 提供程序，
-/// 非管理员运行时写事件日志会抛"拒绝访问"，进而把后台服务带崩，这里统一清掉。
+// 业务日志直接调用 ILogService；框架日志由适配器转入同一套自定义日志。
 builder.Logging.ClearProviders();
-builder.Logging.AddSimpleConsole(options =>
-{
-    options.TimestampFormat = "HH:mm:ss ";
-    options.SingleLine = false;
-});
-builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
+builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider, Service.Logging.CustomLoggerProvider>();
 
 /// 控制器 + OpenAPI 文档
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
+builder.Services.AddHttpClient("GuolongWms", client =>
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Wms:TimeoutSeconds", 5), 1, 60)));
 
 /// 跨域：前端 dist 独立部署（如 5173 / 其他机器）时允许跨域调用。
 /// 默认允许全部来源；如要收紧，在 appsettings 里配置 Cors:AllowedOrigins: ["http://ip:port"]。
@@ -30,7 +26,7 @@ builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
     {
-        if (corsOrigins is { Length: > 0 })
+        if (corsOrigins != null && corsOrigins.Length > 0)
         {
             policy.WithOrigins(corsOrigins);
         }
@@ -39,7 +35,8 @@ builder.Services.AddCors(options =>
             policy.AllowAnyOrigin();
         }
 
-        policy.AllowAnyHeader().AllowAnyMethod();
+        policy.AllowAnyHeader();
+        policy.AllowAnyMethod();
     });
 });
 
@@ -56,7 +53,7 @@ builder.Host.ConfigureContainer<ContainerBuilder>(containerBuilder =>
     containerBuilder.RegisterModule(new AutofacModuleRegister());
 });
 
-var app = builder.Build();
+WebApplication app = builder.Build();
 
 /// 跨域必须放在接口日志中间件之前
 app.UseCors();
@@ -67,25 +64,26 @@ app.UseMiddleware<ApiLogMiddleware>();
 // 日志服务（单例）。启动阶段的日志也走它，直接写入 SysLog 表。
 ILogService logService = app.Services.GetRequiredService<ILogService>();
 
-/// 数据库初始化：建库（sjz_wcs）、按实体建表，并把 4 台拆垛 PLC 的设备信息写入 PLCinfo 表。
-/// 数据库暂未启动时只记错误日志，PLC 连接与接口调试不受影响。
+/// 初始化数据库；设备配置从数据库读取，初始化失败时不能启动设备服务。
 try
 {
     SugarConfig.InitDatabase(app.Services);
     logService.WriteSystem(LogRiskLevel.Low, "启动", "InitDatabase",
-        "数据库初始化完成（建库/建表/设备信息同步）", target: "sjz_wcs");
+        "数据库初始化完成", target: "sjz_wcs");
 }
 catch (Exception ex)
 {
-    app.Logger.LogError(ex, "数据库初始化失败（不影响 PLC 连接与接口调试）");
     logService.WriteException(LogCategory.System, LogRiskLevel.High, "启动", "InitDatabase",
-        "数据库初始化失败（不影响 PLC 连接与接口调试）", ex, "sjz_wcs");
+        "数据库初始化失败，应用无法启动", ex, "sjz_wcs");
+    throw;
 }
 
 logService.WriteSystem(LogRiskLevel.Low, "启动", "Startup",
     $"应用启动成功，环境 {app.Environment.EnvironmentName}", target: string.Join(";", app.Urls));
 
-if (app.Environment.IsDevelopment())
+/// OpenAPI 文档和 Scalar 调试界面：不限制开发环境，发布后同样可用。
+/// 内网部署默认开放；如需在生产关闭，可在 appsettings 配置 OpenApi:Enabled=false。
+if (builder.Configuration.GetValue("OpenApi:Enabled", true))
 {
     /// OpenAPI 文档：/openapi/v1.json
     app.MapOpenApi();

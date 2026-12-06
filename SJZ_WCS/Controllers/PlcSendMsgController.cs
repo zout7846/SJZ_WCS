@@ -1,4 +1,4 @@
-﻿using Interface.PLC;
+using Interface.PLC;
 using Microsoft.AspNetCore.Mvc;
 using Model.Entities;
 using Service.Protocol;
@@ -110,7 +110,32 @@ namespace SJZ_WCS.Controllers
             }
         }
 
-        /// <summary>手动重发：把指定记录重置为待发送，后台服务下一轮会重新发出</summary>
+        /// <summary>
+        /// 按点位入队（业务下发默认方式）：只传工位号 + 信号名 + 值，
+        /// 后台下发时按代码点位定位偏移并按位写，失败自动重试。
+        /// </summary>
+        [HttpPost("signal")]
+        public ActionResult EnqueueSignal([FromBody] PlcSendMsgSignalRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Plccode)
+                || string.IsNullOrWhiteSpace(request.SignalName))
+            {
+                return BadRequest("plccode 与 signalname 不能为空");
+            }
+
+            try
+            {
+                long id = _plcService.EnqueueSignal(request.Plccode, request.StationNo, request.SignalName,
+                    request.Value ?? "", request.BusinessType, request.BusinessId, request.DbNumber);
+                return Ok(new { success = true, id });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
+        /// <summary>重试尚未成功的记录，恢复待发送状态。</summary>
         /// <param name="id">缓存记录主键</param>
         [HttpPost("{id:long}/retry")]
         public ActionResult Retry(long id)
@@ -127,9 +152,54 @@ namespace SJZ_WCS.Controllers
                 id
             });
         }
+
+        /// <summary>将一条已发送报文另行入队，保留原发送记录。</summary>
+        [HttpPost("{id:long}/resend")]
+        public ActionResult Resend(long id)
+        {
+            try
+            {
+                long? newId = _plcService.ResendSentMsg(id);
+                if (newId == null) return NotFound(new { message = "未找到发送记录：" + id });
+                return Accepted(new { success = true, id = newId.Value, originalId = id });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { message = ex.Message });
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
     }
 
-    /// <summary>写入发送缓存的请求体。</summary>
+    /// <summary>按点位写入发送缓存的请求体。</summary>
+    public class PlcSendMsgSignalRequest
+    {
+        // 目标设备编号，如 PLC1
+        public string Plccode { get; set; } = "";
+
+        // 工位号（点位表里的 stationno，如 6105）
+        public int StationNo { get; set; }
+
+        // 信号名称（与点位表 signalname 一致）
+        public string SignalName { get; set; } = "";
+
+        // 写入值：bool 用 true/false 或 1/0，int 用十进制，string 直接传文本
+        public string? Value { get; set; }
+
+        // DB 号消歧：同名同工位信号在 DB500/DB600 都存在时指定，0 = 优先写入块 DB500
+        public int DbNumber { get; set; }
+
+        // 业务类型（可空）
+        public string? BusinessType { get; set; }
+
+        // 关联业务号/任务号（可空）
+        public string? BusinessId { get; set; }
+    }
+
+    /// <summary>写入发送缓存的请求体（整块字节数组，保留原始字节与兼容历史调用）。</summary>
     public class PlcSendMsgEnqueueRequest
     {
         // 目标设备编号，如 PLC1

@@ -31,7 +31,7 @@ namespace SJZ_WCS.Controllers
             return Ok(new { success = true, count = list.Count, items = list });
         }
 
-        /// <summary>单台 PLC 的最新快照，名称同 appsettings.json 里 Plcs 的 Name（如 PLC1）</summary>
+        /// <summary>单台 PLC 的最新快照，名称同 PLCinfo 表的 plccode（如 PLC1）</summary>
         /// <param name="name">设备编码</param>
         [HttpGet("{name}/snapshot")]
         public ActionResult Get(string name)

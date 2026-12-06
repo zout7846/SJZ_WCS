@@ -1,269 +1,209 @@
 using Model.Protocol;
+using Service.PLC;
 
 namespace Service.Protocol
 {
-    /// <summary>
-    /// 拆垛段 DB500 编解码（WCS → PLC，PLC「接收上位机数据」）。
-    /// 全部逐字段手写，不依赖反射；偏移均从 0 开始，与注释一一对应。
-    /// </summary>
+    /// <summary>DB500 编解码：WCS → PLC；业务只写拆垛位信息和扫码信息。按 2026-12-04 地址逐字段读写。</summary>
     public static class PLCDb500Codec
     {
-        // 协议长度（字节）。
-        public const int Length = 171;
+        public const int Length = PlcSignalDefinitions.Db500BusinessWriteLength;
 
-        #region 解析（字节数组 → 模型）
-
+        /// <summary>解析 DB500 缓冲区；地址空隙不作为业务字段。</summary>
         public static DestackerDb500 Parse(byte[] data)
         {
-            if (data is null) { throw new ArgumentNullException(nameof(data)); }
-            if (data.Length < Length) { throw new ArgumentException("db500 数据长度不足：需要 " + Length + " 字节，实际 " + data.Length + " 字节。", nameof(data)); }
+            if (data.Length < Length)
+            {
+                throw new ArgumentException("DB500 数据不足，需要 " + Length + " 字节。", nameof(data));
+            }
             DestackerDb500 model = new DestackerDb500();
-            model.Station0 = ParseStation(data, 0);  // 块起始字节 0：拆垛位信息【0】（6105 左 / 6106 右）
-            model.Station1 = ParseStation(data, 32);  // 块起始字节 32：拆垛位信息【1】（6205 左 / 6206 右）
-            model.Feed0 = ParseFeed(data, 64);  // 块起始字节 64：北起段托盘输送线交互信息【0】（6101 / 6102 / 6103）
-            model.Feed1 = ParseFeed(data, 84);  // 块起始字节 84：北起段托盘输送线交互信息【1】（6201 / 6202 / 6203）
-            model.Outbound0 = ParseOutbound(data, 104);  // 块起始字节 104：出库至拆垛位信息【0】（6105 / 6106）
-            model.Outbound1 = ParseOutbound(data, 124);  // 块起始字节 124：出库至拆垛位信息【1】（6205 / 6206）
-            model.UnstackDone0 = ParseUnstackDone(data, 144);  // 块起始字节 144：拆盘完成托盘出信息【0】（6105 / 6106）
-            model.UnstackDone1 = ParseUnstackDone(data, 146);  // 块起始字节 146：拆盘完成托盘出信息【1】（6205 / 6206）
-            model.Stack0 = ParseStack(data, 148);  // 块起始字节 148：叠盘机垒托盘信号【0】（6107）
-            model.Stack1 = ParseStack(data, 160);  // 块起始字节 160：叠盘机垒托盘信号【1】（6108）
+            model.Station0 = ParseDestackerStationInfo(data, 2); // 拆垛位信息[0]
+            model.Station1 = ParseDestackerStationInfo(data, 122); // 拆垛位信息[1]
+            model.Scan0 = ParseDestackerScanInfo(data, 242); // 扫码信息[0]
+            model.Scan1 = ParseDestackerScanInfo(data, 246); // 扫码信息[1]
             return model;
         }
-        /// <summary>把模型编码成 db500 字节；嵌套模型为 null 时该块按全 0 处理。</summary>
 
-        private static DestackerFeedInfo ParseFeed(byte[] data, int start)
-        {
-            DestackerFeedInfo info = new DestackerFeedInfo();
-            info.PickingDone = S7Codec.ReadBool(data, start + 0, 0);  // 拣选口出库完成
-            info.LeftOutboundRequest = S7Codec.ReadBool(data, start + 0, 1);  // 左出库口请求出盘
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 2, 6);  // 左出库口托盘号
-            info.RightOutboundRequest = S7Codec.ReadBool(data, start + 10, 0);  // 右出库口请求出盘
-            info.RightPalletNo = S7Codec.ReadString(data, start + 12, 6);  // 右出库口托盘号
-            return info;
-        }
-        /// <summary>序列化北起段托盘输送信息交互块（20 字节）。</summary>
-
-        private static DestackerOutboundInfo ParseOutbound(byte[] data, int start)
-        {
-            DestackerOutboundInfo info = new DestackerOutboundInfo();
-            info.RgvArrivedLeft = S7Codec.ReadBool(data, start + 0, 0);  // RGV到达左侧出盘位
-            info.LeftOutboundDone = S7Codec.ReadBool(data, start + 0, 1);  // 左侧出盘至RGV完成
-            info.LeftRequestOutbound = S7Codec.ReadBool(data, start + 0, 2);  // 左侧拆垛位RGV请求出盘
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 2, 6);  // 左侧拆垛位托盘号
-            info.RgvArrivedRight = S7Codec.ReadBool(data, start + 10, 0);  // RGV到达右侧出盘位
-            info.RightOutboundDone = S7Codec.ReadBool(data, start + 10, 1);  // 右侧出盘至RGV完成
-            info.RightRequestOutbound = S7Codec.ReadBool(data, start + 10, 2);  // 右侧拆垛位RGV请求出盘
-            info.RightPalletNo = S7Codec.ReadString(data, start + 12, 6);  // 右侧拆垛位托盘号
-            return info;
-        }
-        /// <summary>序列化出库至拆垛位块（20 字节）。</summary>
-
-        private static DestackerStackInfo ParseStack(byte[] data, int start)
-        {
-            DestackerStackInfo info = new DestackerStackInfo();
-            info.RgvArrivedDelivery = S7Codec.ReadBool(data, start + 0, 0);  // RGV送货到达垒盘位目的地
-            info.RgvRequestEmptyPalletOut = S7Codec.ReadBool(data, start + 0, 1);  // RGV送货请求空盘出
-            info.RgvEmptyPalletNo = S7Codec.ReadString(data, start + 2, 6);  // RGV送货请求空盘托盘号
-            info.RgvSwapArrivedStart = S7Codec.ReadBool(data, start + 10, 0);  // RGV接货到达垒盘位起始地
-            info.RgvSwapAllowEmptyOut = S7Codec.ReadBool(data, start + 10, 1);  // RGV接货允许满盘出
-            info.RgvSwapFullOutDone = S7Codec.ReadBool(data, start + 10, 2);  // RGV接货满盘出完成
-            return info;
-        }
-        /// <summary>序列化垒托盘块（11 字节）。</summary>
-
-        private static DestackerStationInfo ParseStation(byte[] data, int start)
-        {
-            DestackerStationInfo info = new DestackerStationInfo();
-            info.LeftProductType = S7Codec.ReadInt16(data, start + 0);  // 左侧产品信息
-            info.LeftPalletCount = S7Codec.ReadInt16(data, start + 2);  // 左侧托盘箱数
-            info.LeftWholePallet = S7Codec.ReadInt16(data, start + 4);  // 左侧是否整盘拆
-            info.LeftBoxCount = S7Codec.ReadInt16(data, start + 6);  // 左侧拆垛箱数
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 8, 6);  // 左侧托盘号
-            info.RightProductType = S7Codec.ReadInt16(data, start + 16);  // 右侧产品信息
-            info.RightPalletCount = S7Codec.ReadInt16(data, start + 18);  // 右侧托盘箱数
-            info.RightWholePallet = S7Codec.ReadInt16(data, start + 20);  // 右侧是否整盘拆
-            info.RightBoxCount = S7Codec.ReadInt16(data, start + 22);  // 右侧拆垛箱数
-            info.RightPalletNo = S7Codec.ReadString(data, start + 24, 6);  // 右侧托盘号
-            return info;
-        }
-        /// <summary>序列化拆垛位信息块（32 字节）。</summary>
-
-        private static DestackerUnstackDoneInfo ParseUnstackDone(byte[] data, int start)
-        {
-            DestackerUnstackDoneInfo info = new DestackerUnstackDoneInfo();
-            info.RgvArrivedLeft = S7Codec.ReadBool(data, start + 0, 0);  // RGV到达左侧拆垛位
-            info.LeftAllowIn = S7Codec.ReadBool(data, start + 0, 1);  // 左侧拆垛完成RGV允许进盘
-            info.LeftInDone = S7Codec.ReadBool(data, start + 0, 2);  // 左侧拆垛完成RGV进盘完成
-            info.RgvArrivedRight = S7Codec.ReadBool(data, start + 0, 3);  // RGV到达右侧拆垛位
-            info.RightAllowIn = S7Codec.ReadBool(data, start + 0, 4);  // 右侧拆垛完成RGV允许进盘
-            info.RightInDone = S7Codec.ReadBool(data, start + 0, 5);  // 右侧拆垛完成RGV进盘完成
-            return info;
-        }
-        /// <summary>序列化拆盘完成托盘出块（6 个 Boolean）。</summary>
-
-        #endregion
-
-        #region 序列化（模型 → 字节数组）
-
+        /// <summary>编码业务字段；DB500 下发须按点位切片，不能把本缓冲区作为整块覆盖。</summary>
         public static byte[] ToBytes(DestackerDb500 model)
         {
-            if (model is null) { throw new ArgumentNullException(nameof(model)); }
             byte[] data = new byte[Length];
-            if (model.Station0 is not null) { WriteStation(data, 0, model.Station0); }
-            if (model.Station1 is not null) { WriteStation(data, 32, model.Station1); }
-            if (model.Feed0 is not null) { WriteFeed(data, 64, model.Feed0); }
-            if (model.Feed1 is not null) { WriteFeed(data, 84, model.Feed1); }
-            if (model.Outbound0 is not null) { WriteOutbound(data, 104, model.Outbound0); }
-            if (model.Outbound1 is not null) { WriteOutbound(data, 124, model.Outbound1); }
-            if (model.UnstackDone0 is not null) { WriteUnstackDone(data, 144, model.UnstackDone0); }
-            if (model.UnstackDone1 is not null) { WriteUnstackDone(data, 146, model.UnstackDone1); }
-            if (model.Stack0 is not null) { WriteStack(data, 148, model.Stack0); }
-            if (model.Stack1 is not null) { WriteStack(data, 160, model.Stack1); }
+            WriteDestackerStationInfo(data, 2, model.Station0);
+            WriteDestackerStationInfo(data, 122, model.Station1);
+            WriteDestackerScanInfo(data, 242, model.Scan0);
+            WriteDestackerScanInfo(data, 246, model.Scan1);
             return data;
         }
-        /// <summary>列出 db500 的字段布局（路径、起始字节、位号、类型、字符串最大长度）。</summary>
 
-        private static void WriteFeed(byte[] data, int start, DestackerFeedInfo info)
-        {
-            S7Codec.WriteBool(data, start + 0, 0, info.PickingDone);
-            S7Codec.WriteBool(data, start + 0, 1, info.LeftOutboundRequest);
-            S7Codec.WriteString(data, start + 2, info.LeftPalletNo, 6);
-            S7Codec.WriteBool(data, start + 10, 0, info.RightOutboundRequest);
-            S7Codec.WriteString(data, start + 12, info.RightPalletNo, 6);
-        }
-        /// <summary>把北起段托盘输送信息交互块的字段偏移加入布局列表。</summary>
-
-        private static void WriteOutbound(byte[] data, int start, DestackerOutboundInfo info)
-        {
-            S7Codec.WriteBool(data, start + 0, 0, info.RgvArrivedLeft);
-            S7Codec.WriteBool(data, start + 0, 1, info.LeftOutboundDone);
-            S7Codec.WriteBool(data, start + 0, 2, info.LeftRequestOutbound);
-            S7Codec.WriteString(data, start + 2, info.LeftPalletNo, 6);
-            S7Codec.WriteBool(data, start + 10, 0, info.RgvArrivedRight);
-            S7Codec.WriteBool(data, start + 10, 1, info.RightOutboundDone);
-            S7Codec.WriteBool(data, start + 10, 2, info.RightRequestOutbound);
-            S7Codec.WriteString(data, start + 12, info.RightPalletNo, 6);
-        }
-        /// <summary>把出库至拆垛位块的字段偏移加入布局列表。</summary>
-
-        private static void WriteStack(byte[] data, int start, DestackerStackInfo info)
-        {
-            S7Codec.WriteBool(data, start + 0, 0, info.RgvArrivedDelivery);
-            S7Codec.WriteBool(data, start + 0, 1, info.RgvRequestEmptyPalletOut);
-            S7Codec.WriteString(data, start + 2, info.RgvEmptyPalletNo, 6);
-            S7Codec.WriteBool(data, start + 10, 0, info.RgvSwapArrivedStart);
-            S7Codec.WriteBool(data, start + 10, 1, info.RgvSwapAllowEmptyOut);
-            S7Codec.WriteBool(data, start + 10, 2, info.RgvSwapFullOutDone);
-        }
-        /// <summary>把垒托盘块的字段偏移加入布局列表。</summary>
-
-        private static void WriteStation(byte[] data, int start, DestackerStationInfo info)
-        {
-            S7Codec.WriteInt16(data, start + 0, info.LeftProductType);
-            S7Codec.WriteInt16(data, start + 2, info.LeftPalletCount);
-            S7Codec.WriteInt16(data, start + 4, info.LeftWholePallet);
-            S7Codec.WriteInt16(data, start + 6, info.LeftBoxCount);
-            S7Codec.WriteString(data, start + 8, info.LeftPalletNo, 6);
-            S7Codec.WriteInt16(data, start + 16, info.RightProductType);
-            S7Codec.WriteInt16(data, start + 18, info.RightPalletCount);
-            S7Codec.WriteInt16(data, start + 20, info.RightWholePallet);
-            S7Codec.WriteInt16(data, start + 22, info.RightBoxCount);
-            S7Codec.WriteString(data, start + 24, info.RightPalletNo, 6);
-        }
-        /// <summary>把拆垛位信息块的字段偏移加入布局列表。</summary>
-
-        private static void WriteUnstackDone(byte[] data, int start, DestackerUnstackDoneInfo info)
-        {
-            S7Codec.WriteBool(data, start + 0, 0, info.RgvArrivedLeft);
-            S7Codec.WriteBool(data, start + 0, 1, info.LeftAllowIn);
-            S7Codec.WriteBool(data, start + 0, 2, info.LeftInDone);
-            S7Codec.WriteBool(data, start + 0, 3, info.RgvArrivedRight);
-            S7Codec.WriteBool(data, start + 0, 4, info.RightAllowIn);
-            S7Codec.WriteBool(data, start + 0, 5, info.RightInDone);
-        }
-        /// <summary>把拆盘完成托盘出块的字段偏移加入布局列表。</summary>
-
-        #endregion
-
-        #region 布局（字段路径与偏移列表）
-
+        /// <summary>返回本版协议字段布局。</summary>
         public static List<DbFieldInfo> Layout()
         {
             List<DbFieldInfo> fields = new List<DbFieldInfo>();
-            AddStationLayout(fields, 0, "Station0");
-            AddStationLayout(fields, 32, "Station1");
-            AddFeedLayout(fields, 64, "Feed0");
-            AddFeedLayout(fields, 84, "Feed1");
-            AddOutboundLayout(fields, 104, "Outbound0");
-            AddOutboundLayout(fields, 124, "Outbound1");
-            AddUnstackDoneLayout(fields, 144, "UnstackDone0");
-            AddUnstackDoneLayout(fields, 146, "UnstackDone1");
-            AddStackLayout(fields, 148, "Stack0");
-            AddStackLayout(fields, 160, "Stack1");
+            AddDestackerStationInfoLayout(fields, 2, "Station0");
+            AddDestackerStationInfoLayout(fields, 122, "Station1");
+            AddDestackerScanInfoLayout(fields, 242, "Scan0");
+            AddDestackerScanInfoLayout(fields, 246, "Scan1");
             return fields;
         }
-        /// <summary>解析拆垛位信息块（32 字节；块起始字节由调用方传入）。</summary>
 
-        private static void AddFeedLayout(List<DbFieldInfo> fields, int start, string prefix)
+        /// <summary>读取拆垛位信息：左右两侧各 58 字节业务数据。</summary>
+        private static DestackerStationInfo ParseDestackerStationInfo(byte[] data, int start)
         {
-            fields.Add(new DbFieldInfo(prefix + "." + "PickingDone", start + 0, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftOutboundRequest", start + 0, 1, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftPalletNo", start + 2, null, DbFieldKind.S7String, 6));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightOutboundRequest", start + 10, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightPalletNo", start + 12, null, DbFieldKind.S7String, 6));
+            DestackerStationInfo info = new DestackerStationInfo();
+            info.LeftProductBoxCode = S7Codec.ReadString(data, start + 0, 10); // 左侧产品箱码
+            info.LeftProductType = S7Codec.ReadInt16(data, start + 12); // 左侧产品信息
+            info.LeftPalletCount = S7Codec.ReadInt16(data, start + 14); // 左侧托盘箱数
+            info.LeftWholePallet = S7Codec.ReadInt16(data, start + 16); // 左侧拆整盘拆零盘
+            info.LeftBoxCount = S7Codec.ReadInt16(data, start + 18); // 左侧拆垛箱数
+            info.LeftPalletNo = S7Codec.ReadString(data, start + 20, 10); // 左侧托盘号
+            info.LeftCartonLength = S7Codec.ReadInt16(data, start + 32); // 左侧纸箱长
+            info.LeftCartonWidth = S7Codec.ReadInt16(data, start + 34); // 左侧纸箱宽
+            info.LeftCartonHeight = S7Codec.ReadInt16(data, start + 36); // 左侧纸箱高
+            info.LeftGrabOffsetX = S7Codec.ReadInt16(data, start + 38); // 左侧X轴抓取偏移量
+            info.LeftGrabOffsetY = S7Codec.ReadInt16(data, start + 40); // 左侧Y轴抓取偏移量
+            info.LeftGrabOffsetZ = S7Codec.ReadInt16(data, start + 42); // 左侧Z轴抓取偏移量
+            info.LeftReserved1 = S7Codec.ReadInt16(data, start + 44); // 左侧备用1
+            info.LeftReserved2 = S7Codec.ReadInt16(data, start + 46); // 左侧备用2
+            info.LeftReserved3 = S7Codec.ReadInt16(data, start + 48); // 左侧备用3
+            info.LeftReserved4 = S7Codec.ReadInt16(data, start + 50); // 左侧备用4
+            info.LeftEnableBoxCode = S7Codec.ReadInt16(data, start + 52); // 左侧启用扫箱码功能
+            info.LeftEnableRegulatoryCode = S7Codec.ReadInt16(data, start + 54); // 左侧启用扫监管码功能
+            info.LeftEnableThreeDates = S7Codec.ReadInt16(data, start + 56); // 左侧启用扫三期功能
+            info.LeftReceivedFlag = S7Codec.ReadInt16(data, start + 58); // 左侧收到标志位
+            info.RightProductBoxCode = S7Codec.ReadString(data, start + 60, 10); // 右侧产品箱码
+            info.RightProductType = S7Codec.ReadInt16(data, start + 72); // 右侧产品信息
+            info.RightPalletCount = S7Codec.ReadInt16(data, start + 74); // 右侧托盘箱数
+            info.RightWholePallet = S7Codec.ReadInt16(data, start + 76); // 右侧拆整盘拆零盘
+            info.RightBoxCount = S7Codec.ReadInt16(data, start + 78); // 右侧拆垛箱数
+            info.RightPalletNo = S7Codec.ReadString(data, start + 80, 10); // 右侧托盘号
+            info.RightCartonLength = S7Codec.ReadInt16(data, start + 92); // 右侧纸箱长
+            info.RightCartonWidth = S7Codec.ReadInt16(data, start + 94); // 右侧纸箱宽
+            info.RightCartonHeight = S7Codec.ReadInt16(data, start + 96); // 右侧纸箱高
+            info.RightGrabOffsetX = S7Codec.ReadInt16(data, start + 98); // 右侧X轴抓取偏移量
+            info.RightGrabOffsetY = S7Codec.ReadInt16(data, start + 100); // 右侧Y轴抓取偏移量
+            info.RightGrabOffsetZ = S7Codec.ReadInt16(data, start + 102); // 右侧Z轴抓取偏移量
+            info.RightReserved1 = S7Codec.ReadInt16(data, start + 104); // 右侧备用1
+            info.RightReserved2 = S7Codec.ReadInt16(data, start + 106); // 右侧备用2
+            info.RightReserved3 = S7Codec.ReadInt16(data, start + 108); // 右侧备用3
+            info.RightReserved4 = S7Codec.ReadInt16(data, start + 110); // 右侧备用4
+            info.RightEnableBoxCode = S7Codec.ReadInt16(data, start + 112); // 右侧启用扫箱码功能
+            info.RightEnableRegulatoryCode = S7Codec.ReadInt16(data, start + 114); // 右侧启用扫监管码功能
+            info.RightEnableThreeDates = S7Codec.ReadInt16(data, start + 116); // 右侧启用扫三期功能
+            info.RightReceivedFlag = S7Codec.ReadInt16(data, start + 118); // 右侧收到标志位
+            return info;
         }
-        /// <summary>解析出库至拆垛位块（20 字节）。</summary>
 
-        private static void AddOutboundLayout(List<DbFieldInfo> fields, int start, string prefix)
+        /// <summary>写入拆垛位信息缓冲区。</summary>
+        private static void WriteDestackerStationInfo(byte[] data, int start, DestackerStationInfo info)
         {
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvArrivedLeft", start + 0, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftOutboundDone", start + 0, 1, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftRequestOutbound", start + 0, 2, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftPalletNo", start + 2, null, DbFieldKind.S7String, 6));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvArrivedRight", start + 10, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightOutboundDone", start + 10, 1, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightRequestOutbound", start + 10, 2, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightPalletNo", start + 12, null, DbFieldKind.S7String, 6));
+            S7Codec.WriteString(data, start + 0, info.LeftProductBoxCode, 10); // 左侧产品箱码
+            S7Codec.WriteInt16(data, start + 12, info.LeftProductType); // 左侧产品信息
+            S7Codec.WriteInt16(data, start + 14, info.LeftPalletCount); // 左侧托盘箱数
+            S7Codec.WriteInt16(data, start + 16, info.LeftWholePallet); // 左侧拆整盘拆零盘
+            S7Codec.WriteInt16(data, start + 18, info.LeftBoxCount); // 左侧拆垛箱数
+            S7Codec.WriteString(data, start + 20, info.LeftPalletNo, 10); // 左侧托盘号
+            S7Codec.WriteInt16(data, start + 32, info.LeftCartonLength); // 左侧纸箱长
+            S7Codec.WriteInt16(data, start + 34, info.LeftCartonWidth); // 左侧纸箱宽
+            S7Codec.WriteInt16(data, start + 36, info.LeftCartonHeight); // 左侧纸箱高
+            S7Codec.WriteInt16(data, start + 38, info.LeftGrabOffsetX); // 左侧X轴抓取偏移量
+            S7Codec.WriteInt16(data, start + 40, info.LeftGrabOffsetY); // 左侧Y轴抓取偏移量
+            S7Codec.WriteInt16(data, start + 42, info.LeftGrabOffsetZ); // 左侧Z轴抓取偏移量
+            S7Codec.WriteInt16(data, start + 44, info.LeftReserved1); // 左侧备用1
+            S7Codec.WriteInt16(data, start + 46, info.LeftReserved2); // 左侧备用2
+            S7Codec.WriteInt16(data, start + 48, info.LeftReserved3); // 左侧备用3
+            S7Codec.WriteInt16(data, start + 50, info.LeftReserved4); // 左侧备用4
+            S7Codec.WriteInt16(data, start + 52, info.LeftEnableBoxCode); // 左侧启用扫箱码功能
+            S7Codec.WriteInt16(data, start + 54, info.LeftEnableRegulatoryCode); // 左侧启用扫监管码功能
+            S7Codec.WriteInt16(data, start + 56, info.LeftEnableThreeDates); // 左侧启用扫三期功能
+            S7Codec.WriteInt16(data, start + 58, info.LeftReceivedFlag); // 左侧收到标志位
+            S7Codec.WriteString(data, start + 60, info.RightProductBoxCode, 10); // 右侧产品箱码
+            S7Codec.WriteInt16(data, start + 72, info.RightProductType); // 右侧产品信息
+            S7Codec.WriteInt16(data, start + 74, info.RightPalletCount); // 右侧托盘箱数
+            S7Codec.WriteInt16(data, start + 76, info.RightWholePallet); // 右侧拆整盘拆零盘
+            S7Codec.WriteInt16(data, start + 78, info.RightBoxCount); // 右侧拆垛箱数
+            S7Codec.WriteString(data, start + 80, info.RightPalletNo, 10); // 右侧托盘号
+            S7Codec.WriteInt16(data, start + 92, info.RightCartonLength); // 右侧纸箱长
+            S7Codec.WriteInt16(data, start + 94, info.RightCartonWidth); // 右侧纸箱宽
+            S7Codec.WriteInt16(data, start + 96, info.RightCartonHeight); // 右侧纸箱高
+            S7Codec.WriteInt16(data, start + 98, info.RightGrabOffsetX); // 右侧X轴抓取偏移量
+            S7Codec.WriteInt16(data, start + 100, info.RightGrabOffsetY); // 右侧Y轴抓取偏移量
+            S7Codec.WriteInt16(data, start + 102, info.RightGrabOffsetZ); // 右侧Z轴抓取偏移量
+            S7Codec.WriteInt16(data, start + 104, info.RightReserved1); // 右侧备用1
+            S7Codec.WriteInt16(data, start + 106, info.RightReserved2); // 右侧备用2
+            S7Codec.WriteInt16(data, start + 108, info.RightReserved3); // 右侧备用3
+            S7Codec.WriteInt16(data, start + 110, info.RightReserved4); // 右侧备用4
+            S7Codec.WriteInt16(data, start + 112, info.RightEnableBoxCode); // 右侧启用扫箱码功能
+            S7Codec.WriteInt16(data, start + 114, info.RightEnableRegulatoryCode); // 右侧启用扫监管码功能
+            S7Codec.WriteInt16(data, start + 116, info.RightEnableThreeDates); // 右侧启用扫三期功能
+            S7Codec.WriteInt16(data, start + 118, info.RightReceivedFlag); // 右侧收到标志位
         }
-        /// <summary>解析拆盘完成托盘出块（6 个 Boolean，共 1 字节）。</summary>
 
-        private static void AddStackLayout(List<DbFieldInfo> fields, int start, string prefix)
+        /// <summary>加入拆垛位信息字段布局。</summary>
+        private static void AddDestackerStationInfoLayout(List<DbFieldInfo> fields, int start, string prefix)
         {
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvArrivedDelivery", start + 0, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvRequestEmptyPalletOut", start + 0, 1, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvEmptyPalletNo", start + 2, null, DbFieldKind.S7String, 6));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvSwapArrivedStart", start + 10, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvSwapAllowEmptyOut", start + 10, 1, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvSwapFullOutDone", start + 10, 2, DbFieldKind.Bool, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftProductBoxCode", start + 0, null, DbFieldKind.S7String, 10));
+            fields.Add(new DbFieldInfo(prefix + ".LeftProductType", start + 12, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftPalletCount", start + 14, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftWholePallet", start + 16, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftBoxCount", start + 18, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftPalletNo", start + 20, null, DbFieldKind.S7String, 10));
+            fields.Add(new DbFieldInfo(prefix + ".LeftCartonLength", start + 32, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftCartonWidth", start + 34, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftCartonHeight", start + 36, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftGrabOffsetX", start + 38, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftGrabOffsetY", start + 40, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftGrabOffsetZ", start + 42, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftReserved1", start + 44, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftReserved2", start + 46, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftReserved3", start + 48, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftReserved4", start + 50, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftEnableBoxCode", start + 52, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftEnableRegulatoryCode", start + 54, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftEnableThreeDates", start + 56, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftReceivedFlag", start + 58, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightProductBoxCode", start + 60, null, DbFieldKind.S7String, 10));
+            fields.Add(new DbFieldInfo(prefix + ".RightProductType", start + 72, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightPalletCount", start + 74, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightWholePallet", start + 76, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightBoxCount", start + 78, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightPalletNo", start + 80, null, DbFieldKind.S7String, 10));
+            fields.Add(new DbFieldInfo(prefix + ".RightCartonLength", start + 92, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightCartonWidth", start + 94, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightCartonHeight", start + 96, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightGrabOffsetX", start + 98, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightGrabOffsetY", start + 100, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightGrabOffsetZ", start + 102, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightReserved1", start + 104, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightReserved2", start + 106, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightReserved3", start + 108, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightReserved4", start + 110, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightEnableBoxCode", start + 112, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightEnableRegulatoryCode", start + 114, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightEnableThreeDates", start + 116, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightReceivedFlag", start + 118, null, DbFieldKind.Int16, 0));
         }
 
-        private static void AddStationLayout(List<DbFieldInfo> fields, int start, string prefix)
+        /// <summary>读取扫码信息。</summary>
+        private static DestackerScanInfo ParseDestackerScanInfo(byte[] data, int start)
         {
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftProductType", start + 0, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftPalletCount", start + 2, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftWholePallet", start + 4, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftBoxCount", start + 6, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftPalletNo", start + 8, null, DbFieldKind.S7String, 6));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightProductType", start + 16, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightPalletCount", start + 18, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightWholePallet", start + 20, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightBoxCount", start + 22, null, DbFieldKind.Int16, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightPalletNo", start + 24, null, DbFieldKind.S7String, 6));
+            DestackerScanInfo info = new DestackerScanInfo();
+            info.Result = S7Codec.ReadInt16(data, start + 0); // 扫码信息合格不合格
+            info.ReceivedFlag = S7Codec.ReadInt16(data, start + 2); // 扫码信息收到标志位
+            return info;
         }
-        /// <summary>解析北起段托盘输送信息交互块（20 字节）。</summary>
 
-        private static void AddUnstackDoneLayout(List<DbFieldInfo> fields, int start, string prefix)
+        /// <summary>写入扫码信息缓冲区。</summary>
+        private static void WriteDestackerScanInfo(byte[] data, int start, DestackerScanInfo info)
         {
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvArrivedLeft", start + 0, 0, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftAllowIn", start + 0, 1, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "LeftInDone", start + 0, 2, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RgvArrivedRight", start + 0, 3, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightAllowIn", start + 0, 4, DbFieldKind.Bool, 0));
-            fields.Add(new DbFieldInfo(prefix + "." + "RightInDone", start + 0, 5, DbFieldKind.Bool, 0));
+            S7Codec.WriteInt16(data, start + 0, info.Result); // 扫码信息合格不合格
+            S7Codec.WriteInt16(data, start + 2, info.ReceivedFlag); // 扫码信息收到标志位
         }
-        /// <summary>解析垒托盘块（11 字节）。</summary>
 
-        #endregion
+        /// <summary>加入扫码信息字段布局。</summary>
+        private static void AddDestackerScanInfoLayout(List<DbFieldInfo> fields, int start, string prefix)
+        {
+            fields.Add(new DbFieldInfo(prefix + ".Result", start + 0, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".ReceivedFlag", start + 2, null, DbFieldKind.Int16, 0));
+        }
+
     }
 }

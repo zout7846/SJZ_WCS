@@ -34,5 +34,8 @@ namespace Service.Protocol
 
         /// <summary>嵌套结构体块（TIA Struct / UDT），只用于布局展示，不单独占位。</summary>
         Block = 6,
+
+        /// <summary>1 字节无符号整数（TIA Byte）。</summary>
+        Byte = 7,
     }
 }

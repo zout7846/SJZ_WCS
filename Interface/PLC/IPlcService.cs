@@ -15,7 +15,7 @@ namespace Interface.PLC
     /// </summary>
     public interface IPlcService
     {
-        /// <summary>全部 PLC 配置（appsettings.json 的 Plcs 节，顺序不变）</summary>
+        /// <summary>全部 PLC 和 RGV 配置（从数据库加载）</summary>
         IReadOnlyList<PlcConfig> GetConfigs();
 
         /// <summary>按设备编码取配置，找不到返回 null</summary>
@@ -69,20 +69,14 @@ namespace Interface.PLC
         /// <summary>取全部 PLC 的实时快照</summary>
         IReadOnlyList<PlcSnapshot> GetSnapshots();
 
-        /// <summary>采集一轮：读所有拆垛 PLC 的 DB600/DB500 并更新内存快照，返回本轮采集的设备数（后台服务调用）</summary>
-        /// <param name="cancellationToken">取消令牌</param>
-        Task<int> PollOnceAsync(CancellationToken cancellationToken = default);
+        /// <summary>仅维护指定设备：独立重连、心跳、采集及发送队列，禁止依赖其他组完成。</summary>
+        Task MaintainDeviceAsync(string name, bool reconnect, bool poll, bool send,
+            int heartbeatTimeoutMs, int batchSize, CancellationToken token);
 
-        /// <summary>重连所有未连接的设备（后台服务定时调用）</summary>
-        /// <param name="cancellationToken">取消令牌</param>
-        Task ReconnectDisconnectedAsync(CancellationToken cancellationToken = default);
-
-        /// <summary>处理一批发送缓存：从 PlcSendMsg 表取待发送记录逐条写入，返回本轮处理条数（后台服务调用）</summary>
-        /// <param name="batchSize">每轮最多处理条数</param>
-        /// <param name="cancellationToken">取消令牌</param>
-        Task<int> ProcessSendQueueAsync(int batchSize, CancellationToken cancellationToken = default);
-
-        /// <summary>写入一条发送缓存（先落库再发送），返回主键</summary>
+        /// <summary>
+        /// 写入一条「整块字节数组」发送缓存（先落库再发送），返回主键。
+        /// 业务下发请改用 <see cref="EnqueueSignal"/>；本方法保留原始字节发送能力；新拆垛业务按新版点位下发。
+        /// </summary>
         /// <param name="plccode">目标设备编码</param>
         /// <param name="dbnumber">目标 DB 号</param>
         /// <param name="startbyte">起始字节</param>
@@ -92,8 +86,63 @@ namespace Interface.PLC
         long Enqueue(string plccode, int dbnumber, int startbyte, byte[] payload,
             string? businesstype = null, string? businessid = null);
 
-        /// <summary>手动重发：把记录重置为待发送，后台服务下一轮会重新发出</summary>
+        /// <summary>
+        /// 按点位入队（业务下发的默认方式）：只记录「工位号 + 信号名 + 值」，
+        /// 后台下发时使用代码点位定位偏移并按位写入，失败自动重试。
+        /// </summary>
+        /// <param name="plccode">目标设备编码</param>
+        /// <param name="stationno">工位号（如 6105；扫码等无工位信号使用 0）</param>
+        /// <param name="signalname">信号名称（与点位表 signalname 一致）</param>
+        /// <param name="value">写入值：bool 用 true/false 或 1/0，int 用十进制，string 直接传文本</param>
+        /// <param name="businesstype">业务类型（可空）</param>
+        /// <param name="businessid">关联业务号（可空）</param>
+        /// <param name="dbNumber">
+        /// DB 号消歧：协议中部分信号在 DB500/DB600 同名同工位（如「左侧托盘号」）。
+        /// 传 &gt;0 时精确定位；传 0（默认）时优先写入块 DB500。
+        /// </param>
+        long EnqueueSignal(string plccode, int stationno, string signalname, string value,
+            string? businesstype = null, string? businessid = null, int dbNumber = 0);
+
+        /// <summary>重试尚未成功的记录，恢复待发送状态。</summary>
         /// <param name="id">缓存记录主键</param>
         bool RetrySendMsg(long id);
+
+        /// <summary>将已发送的报文另行入队，返回新记录主键。原记录不存在时返回 null。</summary>
+        long? ResendSentMsg(long id);
+
+        /// <summary>查询信号点位配置（来自代码协议定义）；plccode 为空时返回全部</summary>
+        /// <param name="plccode">设备编码，如 PLC1；不传返回全部</param>
+        IReadOnlyList<SignalPoint> GetSignalPoints(string? plccode = null);
+
+        /// <summary>按工位号 + 信号名读取单个点位（只按偏移量+长度读，不整块读）</summary>
+        /// <param name="plccode">设备编码</param>
+        /// <param name="stationNo">工位号</param>
+        /// <param name="signalName">信号名称</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <param name="dbNumber">DB 号消歧，传 0 时优先写入块 DB500</param>
+        Task<SignalValue> ReadSignalAsync(string plccode, int stationNo, string signalName,
+            CancellationToken cancellationToken = default, int dbNumber = 0);
+
+        /// <summary>按工位号 + 信号名写入单个点位（bool 会先读同字节再改位，不覆盖其他信号）</summary>
+        /// <param name="plccode">设备编码</param>
+        /// <param name="stationNo">工位号</param>
+        /// <param name="signalName">信号名称</param>
+        /// <param name="value">值：bool 用 true/false 或 1/0，int 用十进制，string 直接传文本</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        /// <param name="dbNumber">DB 号消歧，传 0 时优先写入块 DB500</param>
+        Task<PlcWriteResult> WriteSignalAsync(string plccode, int stationNo, string signalName, string value,
+            CancellationToken cancellationToken = default, int dbNumber = 0);
+
+        /// <summary>
+        /// 把整块 DB 数据按点位配置切片后逐点位写入（不整块覆盖）。
+        /// 新版 DB500 仅写拆垛位和扫码信息；每组收到标志位在该组数据之后写入。
+        /// </summary>
+        /// <param name="name">设备编码</param>
+        /// <param name="dbNumber">DB 块号</param>
+        /// <param name="data">完整的 DB 块数据</param>
+        /// <param name="cancellationToken">取消令牌</param>
+        Task<PlcWriteResult> WriteDbByPointsAsync(string name, int dbNumber, byte[] data,
+            CancellationToken cancellationToken = default);
+
     }
 }

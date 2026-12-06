@@ -86,6 +86,18 @@ namespace SJZ_WCS.Controllers
             }
 
             await _plcService.DisconnectAsync(name, cancellationToken);
+            // 断开失败不能直接返回 success=true，界面应显示实际失败原因。
+            PlcStatus? status = _plcService.GetStatus(name);
+            if (status != null && string.IsNullOrEmpty(status.LastError) == false)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway, new
+                {
+                    success = false,
+                    name,
+                    error = status.LastError
+                });
+            }
+
             return Ok(new
             {
                 success = true,
@@ -137,7 +149,11 @@ namespace SJZ_WCS.Controllers
             });
         }
 
-        /// <summary>向 DB 块写入原始字节（hex 字符串，可带空格，如 "01 02 00 FF"）</summary>
+        /// <summary>
+        /// 向 DB 块写入原始字节（hex 字符串，可带空格，如 "01 02 00 FF"）。
+        /// 仅用于联调排障的原始字节下发；业务信号下发请走
+        /// POST /api/plc/sendmsg/signal（按点位）或 POST /api/plc/signalpoints/value（按点位即时写）。
+        /// </summary>
         [HttpPost("{name}/db/{dbNumber:int}")]
         public async Task<ActionResult> WriteDb(string name, int dbNumber,
             [FromBody] PlcDbWriteRequest request,
@@ -231,7 +247,7 @@ namespace SJZ_WCS.Controllers
                 });
             }
 
-            DestackerDb600 model = PLCDb600Codec.Parse(raw);
+            DestackerDb600 model = PLCDb600Codec.Parse(raw, config.DeviceNo);
             return Ok(new
             {
                 success = true,
@@ -244,8 +260,12 @@ namespace SJZ_WCS.Controllers
         }
 
         /// <summary>
-        /// 把 DB500（WCS → PLC）模型编码后写入拆垛 PLC，DB 号取配置的 WriteDbNumber（当前拆垛 PLC 为 500）。
+        /// 把 DB500（WCS → PLC）模型按点位逐点写入拆垛 PLC，DB 号取配置的 WriteDbNumber（当前为 500）。
         /// 请求体为 DB500 模型 JSON，未赋值字段按 0/空串处理。
+        /// <para>
+        /// 不整块覆盖：按代码点位切片逐点写，bool 只读改写同字节；
+        /// 2026-12-04 起四台 PLC 统一只下发拆垛位和扫码信息，写入范围为 DB500 字节 2～249。
+        /// </para>
         /// </summary>
         [HttpPost("{name}/destacker/db")]
         public async Task<ActionResult> WriteDestackerDb(string name, [FromBody] DestackerDb500 model,
@@ -265,7 +285,8 @@ namespace SJZ_WCS.Controllers
             int dbNumber = config.WriteDbNumber;
             byte[] data = PLCDb500Codec.ToBytes(model);
 
-            PlcWriteResult result = await _plcService.WriteDbAsync(name, dbNumber, 0, data, cancellationToken);
+            // 只写新版点位；每组收到标志位排在该组业务数据之后。
+            PlcWriteResult result = await _plcService.WriteDbByPointsAsync(name, dbNumber, data, cancellationToken);
             if (result.Success == false)
             {
                 return StatusCode(StatusCodes.Status502BadGateway, new

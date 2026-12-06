@@ -30,6 +30,9 @@ namespace Model.PLC
         // DB600 是否读取成功
         public bool Db600Ok { get; set; }
 
+        // 本轮 DB600 工位数据是否已同步到 StationView。
+        public bool StationViewOk { get; set; }
+
         // DB600 最近一次读取失败的说明
         public string Db600Error { get; set; } = "";
 

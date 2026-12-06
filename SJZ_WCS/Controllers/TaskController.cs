@@ -37,7 +37,8 @@ namespace SJZ_WCS.Controllers
         /// <param name="size">每页条数，1~100，默认 20</param>
         [HttpGet]
         public ActionResult GetPage([FromQuery] int? status = null, [FromQuery] int? groupno = null,
-            [FromQuery] string? keyword = null, [FromQuery] int page = 1, [FromQuery] int size = 20)
+            [FromQuery] string? keyword = null, [FromQuery] int page = 1, [FromQuery] int size = 20,
+            [FromQuery] bool activeOnly = false)
         {
             if (page < 1)
             {
@@ -50,6 +51,11 @@ namespace SJZ_WCS.Controllers
             }
 
             ISugarQueryable<TaskInfo> query = _db.Queryable<TaskInfo>();
+            if (activeOnly)
+            {
+                query = query.Where(x => x.status != 8);
+            }
+
             if (status.HasValue)
             {
                 query = query.Where(x => x.status == status.Value);

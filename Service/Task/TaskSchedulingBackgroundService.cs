@@ -1,79 +1,41 @@
-using Interface.Scheduling;
+using Interface.Logs;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Model.Logs;
+using Model.Tasks;
 
 namespace Service.Tasks
 {
-    /// <summary>
-    /// 任务调度后台服务：按 TaskSettings:IntervalMs（默认 500ms）调用 <see cref="ITaskSchedulingService.TickAsync"/>，
-    /// 和 PLC 采集使用同一个节奏，保证调度看到的是最新快照。
-    /// </summary>
-    public class TaskSchedulingBackgroundService : BackgroundService
+    /// <summary>单期运行时的任务调度入口。</summary>
+    public class TaskSchedulingBackgroundService
     {
-        private readonly ITaskSchedulingService _taskSchedulingService;
+        private readonly TaskScheduling _tasks;
         private readonly IConfiguration _configuration;
-        private readonly ILogger<TaskSchedulingBackgroundService> _logger;
+        private readonly ILogService _logs;
 
-        /// <summary>
-        /// 构造任务调度后台服务。
-        /// </summary>
-        /// <param name="taskSchedulingService">任务调度服务</param>
-        /// <param name="configuration">应用配置</param>
-        /// <param name="logger">进程日志</param>
-        public TaskSchedulingBackgroundService(ITaskSchedulingService taskSchedulingService, IConfiguration configuration,
-            ILogger<TaskSchedulingBackgroundService> logger)
+        public TaskSchedulingBackgroundService(TaskScheduling tasks, IConfiguration configuration, ILogService logs)
         {
-            _taskSchedulingService = taskSchedulingService;
+            _tasks = tasks;
             _configuration = configuration;
-            _logger = logger;
+            _logs = logs;
         }
 
-        /// <summary>按固定间隔执行调度，直到应用停止。</summary>
-        /// <param name="stoppingToken">应用停止令牌</param>
-        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        public async Task RunPhaseAsync(TaskGroup group, CancellationToken token)
         {
-            // 任务调度服务可通过配置关闭（调试或维护时），默认启用
-            bool enabled = _configuration.GetValue("TaskSettings:Enabled", true);
-            if (enabled == false)
+            if (_configuration.GetValue("TaskSettings:Enabled", true) == false)
             {
-                _logger.LogInformation("任务调度服务已关闭（TaskSettings:Enabled=false）");
+                _logs.WriteSystem(LogRiskLevel.Low, "任务调度", "Startup", "自动车辆任务调度已关闭");
                 return;
             }
             int intervalMs = _configuration.GetValue("TaskSettings:IntervalMs", 500);
-            if (intervalMs < 100)
+            if (intervalMs < 100) throw new InvalidOperationException("任务循环间隔不得小于100ms");
+            try
             {
-                intervalMs = 100;
+                _logs.WriteSystem(LogRiskLevel.Low, "任务调度", "Startup", TaskGroupHelper.GetPlccode(group) + " 业务已启用，轮询间隔 " + intervalMs + "ms");
+                await _tasks.RunAsync(group, intervalMs, token);
             }
-
-            _logger.LogInformation("任务调度服务启动：间隔 {Interval}ms", intervalMs);
-            // 任务调度服务停止时，退出循环
-            while (stoppingToken.IsCancellationRequested == false)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                try
-                {
-                    // 调度服务内部已捕获异常并记录日志，不会抛出到这里
-                    await _taskSchedulingService.TickAsync(stoppingToken);
-                }
-                // 任务调度服务停止时，退出循环
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    // 单轮异常不影响下一轮；任务本身的状态异常在服务内已捕获并置为 Failed
-                    _logger.LogError(ex, "任务调度轮次异常");
-                }
-
-                try
-                {
-                    await Task.Delay(intervalMs, stoppingToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                // 应用停止时等待各组释放通信和数据库资源，不记录为任务异常。
             }
         }
     }

@@ -1,5 +1,8 @@
 using Interface.Logs;
-using Microsoft.Extensions.Logging;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Model.Entities;
 using Model.Logs;
 using SqlSugar;
@@ -7,10 +10,9 @@ using SqlSugar;
 namespace Service.Logging
 {
     /// <summary>
-    /// 日志服务实现：同步直接写 SysLog 表。
+    /// 自定义日志统一入口：先写每日 JSONL 文件，再写 SysLog 表。
     /// <para>
-    /// 之前是"内存队列 + 后台服务批量落库"，为了少一个后台服务、少两层抽象，现在改成写库即落盘；
-    /// 写库失败只记录进程日志，不向调用方抛异常（日志失败不应该影响业务主流程）。
+    /// 数据库写入失败后暂停尝试 30 秒，期间继续写文件；不递归调用日志服务。
     /// </para>
     /// </summary>
     public class LogService : ILogService
@@ -25,32 +27,105 @@ namespace Service.Logging
         private const int IpMaxLength = 64;
 
         private readonly ISqlSugarClient _db;
-        private readonly ILogger<LogService> _logger;
+        private readonly object _writeLock = new object();
+        private readonly string _logDirectory;
+        private DateTime _nextDatabaseAttempt = DateTime.MinValue;
+        private readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
+        // 防止数据库内部产生框架日志时，再次进入当前写入。
+        [ThreadStatic]
+        private static bool _isWriting;
+
+        public string LastStorageError { get; private set; } = "";
 
         /// <summary>
         /// 构造日志服务。
         /// </summary>
         /// <param name="db">SqlSugar 客户端</param>
-        /// <param name="logger">进程日志（写库失败时记录，避免业务被日志拖垮）</param>
-        public LogService(ISqlSugarClient db, ILogger<LogService> logger)
+        /// <param name="environment">用于确定项目日志目录</param>
+        /// <param name="configuration">LogSettings:Directory，可使用绝对路径</param>
+        public LogService(ISqlSugarClient db, IHostEnvironment environment, IConfiguration configuration)
         {
             _db = db;
-            _logger = logger;
+            string? directory = configuration["LogSettings:Directory"];
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                directory = "logs";
+            }
+            _logDirectory = Path.GetFullPath(directory, environment.ContentRootPath);
         }
 
-        /// <summary>写一条日志（同步落库）。</summary>
+        /// <summary>文件、数据库写入都在此处容错，不影响业务调用结果。</summary>
         /// <param name="entry">日志内容</param>
         public void Write(LogEntry entry)
         {
-            SysLog row = ToEntity(entry);
+            if (_isWriting)
+            {
+                return;
+            }
+
+            _isWriting = true;
             try
             {
-                _db.Insertable(row).ExecuteCommand();
+                SysLog row = ToEntity(entry);
+                lock (_writeLock)
+                {
+                    WriteFile(row);
+                    if (DateTime.UtcNow < _nextDatabaseAttempt)
+                    {
+                        return;
+                    }
+                }
+
+                // SqlSugarScope支持并发使用。日志数据库慢请求不得持有全局文件锁，
+                // 否则一组设备报错时，其他组记录日志也会被同一个数据库等待拖住。
+                try
+                {
+                    // 日志独立连接，不能关闭正在执行业务查询的组连接。
+                    using ISqlSugarClient logDb = _db.CopyNew();
+                    logDb.Insertable(row).ExecuteCommand();
+                }
+                catch (Exception ex)
+                {
+                    LogEntry failure = LogEntry.Create(LogCategory.System, LogRiskLevel.High,
+                        "日志服务", "DatabaseWrite", "日志写库失败，30秒后再尝试；原始日志已尝试保存到本地文件");
+                    failure.Detail = ex.ToString();
+                    failure.Success = false;
+                    lock (_writeLock)
+                    {
+                        _nextDatabaseAttempt = DateTime.UtcNow.AddSeconds(30);
+                        LastStorageError = ex.Message;
+                        WriteFile(ToEntity(failure));
+                    }
+                }
             }
             catch (Exception ex)
             {
-                // 日志表写失败不能让业务流程跟着失败：这里只记录到进程日志，便于本机排查
-                _logger.LogError(ex, "写日志失败：{Category}/{Action}", entry.Category, entry.Action);
+                LastStorageError = ex.Message;
+            }
+            finally
+            {
+                _isWriting = false;
+            }
+        }
+
+        private void WriteFile(SysLog row)
+        {
+            try
+            {
+                Directory.CreateDirectory(_logDirectory);
+                string fileName = DateTime.Now.ToString("yyyy-MM-dd") + ".jsonl";
+                string path = Path.Combine(_logDirectory, fileName);
+                string line = JsonSerializer.Serialize(row, _jsonOptions);
+                File.AppendAllText(path, line + Environment.NewLine);
+            }
+            catch (Exception ex)
+            {
+                // 文件失败时仍会尝试数据库；两处都不可写时保留错误供调试查看。
+                LastStorageError = ex.Message;
             }
         }
 

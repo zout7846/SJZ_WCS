@@ -1,5 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Interface.Logs;
 using Model.Logs;
@@ -24,16 +26,20 @@ namespace SJZ_WCS.Middleware
     /// </summary>
     public sealed class ApiLogMiddleware
     {
-        /// <summary>默认不记录的路径前缀：OpenAPI 文档、Scalar 页面、日志查询接口本身</summary>
+        // 默认不记录的路径前缀：OpenAPI 文档、Scalar 页面、日志查询接口本身
         private static readonly string[] DefaultSkipPaths = new[] { "/openapi", "/scalar", "/api/logs" };
+        private static readonly JsonSerializerOptions LogJson = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
 
-        /// <summary>请求体里 password 字段的掩码正则：日志里绝不落明文密码</summary>
+        // 请求体里 password 字段的掩码正则：日志里绝不落明文密码
         private static readonly Regex PasswordPattern = new Regex(
             "\"password\"\\s*:\\s*\"[^\"]*\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private readonly RequestDelegate _next;
         private readonly ILogService _logService;
-        private readonly ILogger<ApiLogMiddleware> _logger;
         private readonly bool _enabled;
         private readonly int _maxBodyLength;
         private readonly string[] _skipPaths;
@@ -43,14 +49,12 @@ namespace SJZ_WCS.Middleware
         /// </summary>
         /// <param name="next">下一个中间件</param>
         /// <param name="logService">日志服务</param>
-        /// <param name="logger">进程日志（仅用于记录"日志记录本身失败"等内部错误）</param>
         /// <param name="configuration">配置：LogSettings:Enabled / MaxBodyLength / SkipPaths</param>
         public ApiLogMiddleware(RequestDelegate next, ILogService logService,
-            ILogger<ApiLogMiddleware> logger, IConfiguration configuration)
+            IConfiguration configuration)
         {
             _next = next;
             _logService = logService;
-            _logger = logger;
             _enabled = configuration.GetValue("LogSettings:Enabled", true);
             _maxBodyLength = Math.Max(0, configuration.GetValue("LogSettings:MaxBodyLength", 2000));
             _skipPaths = configuration.GetSection("LogSettings:SkipPaths").Get<string[]>() ?? DefaultSkipPaths;
@@ -62,8 +66,15 @@ namespace SJZ_WCS.Middleware
         /// <param name="context">HTTP 上下文</param>
         public async Task InvokeAsync(HttpContext context)
         {
-            // 未启用或路径在 SkipPaths 里，直接跳过
-            if (!_enabled || ShouldSkip(context.Request.Path))
+            // 扫码上报和人工补发都保存实际请求、响应 JSON，方便核对转发处理结果。
+            string path = context.Request.Path.Value?.TrimEnd('/') ?? "";
+            bool isScanReport = HttpMethods.IsPost(context.Request.Method)
+                && string.Equals(path, "/api/scan/report", StringComparison.OrdinalIgnoreCase);
+            bool isScanResend = HttpMethods.IsPost(context.Request.Method)
+                && path.StartsWith("/api/scan/records/", StringComparison.OrdinalIgnoreCase)
+                && path.EndsWith("/resend", StringComparison.OrdinalIgnoreCase);
+            bool captureScanJson = isScanReport || isScanResend;
+            if (!_enabled || (!captureScanJson && ShouldSkip(context.Request.Path)))
             {
                 await _next(context);
                 return;
@@ -75,10 +86,14 @@ namespace SJZ_WCS.Middleware
             // 先读出请求体（随后把流复位，保证 Controller 还能正常绑定）
             string body = await ReadRequestBodyAsync(context.Request);
             Exception? caught = null;
+            string responseBody = "";
 
             try
             {
-                await _next(context);
+                if (captureScanJson)
+                    responseBody = await CaptureResponseAsync(context);
+                else
+                    await _next(context);
             }
             catch (Exception ex)
             {
@@ -90,14 +105,35 @@ namespace SJZ_WCS.Middleware
                 stopwatch.Stop();
                 try
                 {
-                    WriteLog(context, isWrite, body, caught, stopwatch.ElapsedMilliseconds);
+                    WriteLog(context, isWrite, body, caught, stopwatch.ElapsedMilliseconds, captureScanJson, responseBody);
                 }
                 catch (Exception logEx)
                 {
-                    // 日志记录失败绝不影响业务请求
-                    _logger.LogError(logEx, "接口日志记录失败：{Method} {Path}", context.Request.Method, context.Request.Path);
+                    /// 日志记录失败绝不影响业务请求
+                    _logService.WriteException(LogCategory.System, LogRiskLevel.High, "API", "Error",
+                    "接口日志记录失败：" + context.Request.Method + " " + context.Request.Path, logEx);
                 }
             }
+        }
+
+        /// <summary>在扫码接口执行完成后读取实际响应正文，再把原始字节交给客户端。</summary>
+        private async Task<string> CaptureResponseAsync(HttpContext context)
+        {
+            Stream original = context.Response.Body;
+            using MemoryStream buffer = new MemoryStream();
+            context.Response.Body = buffer;
+            try
+            {
+                await _next(context);
+            }
+            finally
+            {
+                context.Response.Body = original;
+            }
+
+            buffer.Position = 0;
+            await buffer.CopyToAsync(original, context.RequestAborted);
+            return LimitBody(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
         }
 
         /// <summary>按配置的路径前缀跳过记录（前缀不区分大小写）。</summary>
@@ -136,7 +172,7 @@ namespace SJZ_WCS.Middleware
         /// </summary>
         private async Task<string> ReadRequestBodyAsync(HttpRequest request)
         {
-            if (!request.Body.CanRead || request.ContentLength == null || request.ContentLength == 0)
+            if (!request.Body.CanRead || request.ContentLength == 0)
             {
                 return "";
             }
@@ -148,7 +184,11 @@ namespace SJZ_WCS.Middleware
                 request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
             string text = await reader.ReadToEndAsync();
             request.Body.Position = 0;
+            return LimitBody(text);
+        }
 
+        private string LimitBody(string text)
+        {
             if (_maxBodyLength > 0 && text.Length > _maxBodyLength)
             {
                 text = text.Substring(0, _maxBodyLength) + "…（已截断）";
@@ -158,7 +198,8 @@ namespace SJZ_WCS.Middleware
         }
 
         /// <summary>按请求分类、风险等级构造并写入日志。</summary>
-        private void WriteLog(HttpContext context, bool isWrite, string body, Exception? caught, long elapsedMs)
+        private void WriteLog(HttpContext context, bool isWrite, string body, Exception? caught, long elapsedMs,
+            bool isScanReport, string responseBody)
         {
             HttpRequest request = context.Request;
             int statusCode = context.Response.StatusCode;
@@ -197,6 +238,18 @@ namespace SJZ_WCS.Middleware
             content = content + $"（HTTP {statusCode}）";
 
             string ip = context.Connection.RemoteIpAddress?.ToString() ?? "";
+            if (isScanReport)
+            {
+                string requestText = FormatJson(body, out _);
+                string responseText = FormatJson(responseBody, out string message);
+                string scanDetail = "请求正文" + Environment.NewLine + requestText
+                    + Environment.NewLine + Environment.NewLine + "响应正文" + Environment.NewLine + responseText;
+                if (message.Length > 0 && !success) content = content + " " + message;
+                if (caught != null) scanDetail = scanDetail + Environment.NewLine + "异常 " + caught.Message;
+                _logService.WriteSystem(riskLevel, "扫码信息交互", action, content, scanDetail,
+                    target: request.Path.ToString(), ipAddress: ip, success: success, elapsedMs: elapsedMs);
+                return;
+            }
 
             // 操作人：前端登录后把用户信息放在请求头里带过来（登录接口本身没有这个头，就留空）
             string userId = request.Headers["X-User-Id"].ToString();
@@ -209,7 +262,7 @@ namespace SJZ_WCS.Middleware
             string detail;
             if (caught == null)
             {
-                // 请求体里的密码做掩码处理，避免把明文密码写进日志表
+                /// 请求体里的密码做掩码处理，避免把明文密码写进日志表
                 detail = $"请求体：{MaskSensitive(body)}";
             }
             else
@@ -230,6 +283,26 @@ namespace SJZ_WCS.Middleware
             }
         }
 
+        /// <summary>将有效 JSON 缩进显示。无效或已截断的报文保留原文供排查。</summary>
+        private static string FormatJson(string text, out string message)
+        {
+            message = "";
+            text = MaskSensitive(text);
+            if (string.IsNullOrWhiteSpace(text)) return "（无正文）";
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(text);
+                JsonElement root = document.RootElement;
+                if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("message", out JsonElement value)
+                    && value.ValueKind == JsonValueKind.String)
+                    message = value.GetString() ?? "";
+                return JsonSerializer.Serialize(root, LogJson);
+            }
+            catch (JsonException)
+            {
+                return text;
+            }
+        }
         /// <summary>把请求体里的 password 值替换为 ***（防明文密码落日志）。</summary>
         /// <param name="text">原始请求体</param>
         /// <returns>掩码后的文本</returns>

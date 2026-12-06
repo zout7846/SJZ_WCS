@@ -57,8 +57,38 @@ namespace Service.Protocol
         }
 
         /// <summary>
+        /// 读取拆垛业务的托盘号 String[10]。空槽允许未初始化，非空槽的长度必须符合字符串头。
+        /// 现场 PLC 用字符区直接写托盘号、未维护实际长度字节（长度恒为 0），此时按 NUL 截断兜底。
+        /// </summary>
+        public static string ReadPalletNo(byte[] data, int offset)
+        {
+            int capacity = data[offset];
+            int length = data[offset + 1];
+            if (length == 0) return ReadPalletNoWithoutLength(data, offset, capacity);
+            if (capacity > 10 || length > capacity)
+                throw new IOException("PLC 托盘号 String[10] 长度不合法");
+            return Encoding.ASCII.GetString(data, offset + 2, length);
+        }
+
+        /// <summary>长度字节未维护时最多读取 10 个字符；出现 NUL 或非可打印 ASCII 认为整槽无效。</summary>
+        private static string ReadPalletNoWithoutLength(byte[] data, int offset, int capacity)
+        {
+            int limit = capacity is > 0 and <= 10 ? capacity : 10;
+            int length = 0;
+            while (length < limit && data[offset + 2 + length] != 0) length++;
+            if (length == 0) return "";
+            for (int i = 0; i < length; i++)
+            {
+                byte value = data[offset + 2 + i];
+                if (value < 0x20 || value > 0x7E) return "";
+            }
+            return Encoding.ASCII.GetString(data, offset + 2, length);
+        }
+
+        /// <summary>
         /// 读 S7 String：位置 byteOffset 起是头 2 字节（最大字符数、实际字符数），随后 ASCII。
-        /// 头字节不可信（最大长度异常或实际长度 &gt; 最大长度）时，按 NUL 截断兜底，避免读出 PLC 未初始化时的脏数据。
+        /// 头字节不可信（最大长度异常或实际长度 &gt; 最大长度）或实际长度未维护为 0 时，按 NUL 截断兜底，
+        /// 避免读出 PLC 未初始化时的脏数据；现场 PLC 直接写字符区、不更新实际长度字节时也能读到托盘号。
         /// </summary>
         public static string ReadString(byte[] data, int byteOffset, int maxLength)
         {
@@ -70,7 +100,7 @@ namespace Service.Protocol
             int declaredMax = data[byteOffset];
             int actualLength = data[byteOffset + 1];
             int length;
-            if (declaredMax > 0 && declaredMax <= maxLength && actualLength <= maxLength)
+            if (declaredMax > 0 && declaredMax <= maxLength && actualLength > 0 && actualLength <= maxLength)
             {
                 length = actualLength;
             }

@@ -1,4 +1,4 @@
-namespace Model.Tasks
+﻿namespace Model.Tasks
 {
     /// <summary>
     /// 拆垛任务状态（对应《石家庄流程图20260929》节点的执行阶段）。
@@ -34,6 +34,9 @@ namespace Model.Tasks
         Completed = 8,
 
         /// <summary>异常：执行出错，需人工处理</summary>
-        Failed = 9
+        Failed = 9,
+
+        /// <summary>设备写入结果未确认：先核对已执行/未执行，普通恢复不能重发</summary>
+        AwaitConfirmation = 10
     }
 }

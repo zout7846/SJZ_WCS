@@ -1,0 +1,1858 @@
+[
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧产品信息",
+    "type": "int",
+    "offset": "2.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧托盘箱数",
+    "type": "int",
+    "offset": "4.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "6.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧拆垛箱数",
+    "type": "int",
+    "offset": "8.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧托盘号",
+    "type": "string[10]",
+    "offset": "10.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧纸箱长",
+    "type": "int",
+    "offset": "22.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧纸箱宽",
+    "type": "int",
+    "offset": "24.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧纸箱高",
+    "type": "int",
+    "offset": "26.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧X轴抓取偏移量",
+    "type": "int",
+    "offset": "28.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧Y轴抓取偏移量",
+    "type": "int",
+    "offset": "30.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧Z轴抓取偏移量",
+    "type": "int",
+    "offset": "32.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧备用1",
+    "type": "int",
+    "offset": "34.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧备用2",
+    "type": "int",
+    "offset": "36.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧备用3",
+    "type": "int",
+    "offset": "38.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧备用4",
+    "type": "int",
+    "offset": "40.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧启用扫箱码功能",
+    "type": "int",
+    "offset": "42.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧启用扫监管码功能",
+    "type": "int",
+    "offset": "44.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧启用扫三期功能",
+    "type": "int",
+    "offset": "46.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "左侧收到标志位",
+    "type": "int",
+    "offset": "48.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧产品信息",
+    "type": "int",
+    "offset": "50.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧托盘箱数",
+    "type": "int",
+    "offset": "52.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "54.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧拆垛箱数",
+    "type": "int",
+    "offset": "56.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧托盘号",
+    "type": "string[10]",
+    "offset": "58.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧纸箱长",
+    "type": "int",
+    "offset": "70.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧纸箱宽",
+    "type": "int",
+    "offset": "72.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧纸箱高",
+    "type": "int",
+    "offset": "74.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧X轴抓取偏移量",
+    "type": "int",
+    "offset": "76.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧Y轴抓取偏移量",
+    "type": "int",
+    "offset": "78.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧Z轴抓取偏移量",
+    "type": "int",
+    "offset": "80.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧备用1",
+    "type": "int",
+    "offset": "82.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧备用2",
+    "type": "int",
+    "offset": "84.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧备用3",
+    "type": "int",
+    "offset": "86.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧备用4",
+    "type": "int",
+    "offset": "88.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧启用扫箱码功能",
+    "type": "int",
+    "offset": "90.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧启用扫监管码功能",
+    "type": "int",
+    "offset": "92.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧启用扫三期功能",
+    "type": "int",
+    "offset": "94.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "右侧收到标志位",
+    "type": "int",
+    "offset": "96.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧产品信息",
+    "type": "int",
+    "offset": "98.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧托盘箱数",
+    "type": "int",
+    "offset": "100.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "102.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧拆垛箱数",
+    "type": "int",
+    "offset": "104.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧托盘号",
+    "type": "string[10]",
+    "offset": "106.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧纸箱长",
+    "type": "int",
+    "offset": "118.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧纸箱宽",
+    "type": "int",
+    "offset": "120.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧纸箱高",
+    "type": "int",
+    "offset": "122.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧X轴抓取偏移量",
+    "type": "int",
+    "offset": "124.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧Y轴抓取偏移量",
+    "type": "int",
+    "offset": "126.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧Z轴抓取偏移量",
+    "type": "int",
+    "offset": "128.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧备用1",
+    "type": "int",
+    "offset": "130.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧备用2",
+    "type": "int",
+    "offset": "132.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧备用3",
+    "type": "int",
+    "offset": "134.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧备用4",
+    "type": "int",
+    "offset": "136.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧启用扫箱码功能",
+    "type": "int",
+    "offset": "138.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧启用扫监管码功能",
+    "type": "int",
+    "offset": "140.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧启用扫三期功能",
+    "type": "int",
+    "offset": "142.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "左侧收到标志位",
+    "type": "int",
+    "offset": "144.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧产品信息",
+    "type": "int",
+    "offset": "146.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧托盘箱数",
+    "type": "int",
+    "offset": "148.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "150.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧拆垛箱数",
+    "type": "int",
+    "offset": "152.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧托盘号",
+    "type": "string[10]",
+    "offset": "154.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧纸箱长",
+    "type": "int",
+    "offset": "166.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧纸箱宽",
+    "type": "int",
+    "offset": "168.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧纸箱高",
+    "type": "int",
+    "offset": "170.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧X轴抓取偏移量",
+    "type": "int",
+    "offset": "172.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧Y轴抓取偏移量",
+    "type": "int",
+    "offset": "174.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧Z轴抓取偏移量",
+    "type": "int",
+    "offset": "176.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧备用1",
+    "type": "int",
+    "offset": "178.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧备用2",
+    "type": "int",
+    "offset": "180.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧备用3",
+    "type": "int",
+    "offset": "182.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧备用4",
+    "type": "int",
+    "offset": "184.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧启用扫箱码功能",
+    "type": "int",
+    "offset": "186.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧启用扫监管码功能",
+    "type": "int",
+    "offset": "188.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧启用扫三期功能",
+    "type": "int",
+    "offset": "190.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "右侧收到标志位",
+    "type": "int",
+    "offset": "192.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 0,
+    "name": "扫码信息[0].扫码信息合格不合格",
+    "type": "int",
+    "offset": "194.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 0,
+    "name": "扫码信息[0].扫码信息收到标志位",
+    "type": "int",
+    "offset": "196.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 0,
+    "name": "扫码信息[1].扫码信息合格不合格",
+    "type": "int",
+    "offset": "198.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 0,
+    "name": "扫码信息[1].扫码信息收到标志位",
+    "type": "int",
+    "offset": "200.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 0,
+    "name": "心跳_回环",
+    "type": "bool",
+    "offset": "0.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "出库至拆垛位[0].RGV到达左侧出盘位",
+    "type": "bool",
+    "offset": "202.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "出库至拆垛位[0].左侧出盘至RGV完成",
+    "type": "bool",
+    "offset": "202.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "出库至拆垛位[0].左侧拆垛位RGV请求出盘",
+    "type": "bool",
+    "offset": "202.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "出库至拆垛位[0].左侧拆垛位托盘号",
+    "type": "string[10]",
+    "offset": "204.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "出库至拆垛位[0].左侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "216.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "出库至拆垛位[0].RGV到达右侧出盘位",
+    "type": "bool",
+    "offset": "218.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "出库至拆垛位[0].右侧出盘至RGV完成",
+    "type": "bool",
+    "offset": "218.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "出库至拆垛位[0].右侧拆垛位RGV请求出盘",
+    "type": "bool",
+    "offset": "218.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "出库至拆垛位[0].右侧拆垛位托盘号",
+    "type": "string[10]",
+    "offset": "220.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "出库至拆垛位[0].右侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "232.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "出库至拆垛位[1].RGV到达左侧出盘位",
+    "type": "bool",
+    "offset": "234.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "出库至拆垛位[1].左侧出盘至RGV完成",
+    "type": "bool",
+    "offset": "234.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "出库至拆垛位[1].左侧拆垛位RGV请求出盘",
+    "type": "bool",
+    "offset": "234.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "出库至拆垛位[1].左侧拆垛位托盘号",
+    "type": "string[10]",
+    "offset": "236.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "出库至拆垛位[1].左侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "248.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "出库至拆垛位[1].RGV到达右侧出盘位",
+    "type": "bool",
+    "offset": "250.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "出库至拆垛位[1].右侧出盘至RGV完成",
+    "type": "bool",
+    "offset": "250.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "出库至拆垛位[1].右侧拆垛位RGV请求出盘",
+    "type": "bool",
+    "offset": "250.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "出库至拆垛位[1].右侧拆垛位托盘号",
+    "type": "string[10]",
+    "offset": "252.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "出库至拆垛位[1].右侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "264.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "拆垛完成托盘出[0].RGV到达左侧拆垛位",
+    "type": "bool",
+    "offset": "266.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "拆垛完成托盘出[0].左侧拆垛完成RGV允许进盘",
+    "type": "bool",
+    "offset": "266.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "拆垛完成托盘出[0].左侧拆垛完成RGV进盘完成",
+    "type": "bool",
+    "offset": "266.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6105,
+    "name": "拆垛完成托盘出[0].左侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "268.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "拆垛完成托盘出[0].RGV到达右侧拆垛位",
+    "type": "bool",
+    "offset": "270.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "拆垛完成托盘出[0].右侧拆垛完成RGV允许进盘",
+    "type": "bool",
+    "offset": "270.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "拆垛完成托盘出[0].右侧拆垛完成RGV进盘完成",
+    "type": "bool",
+    "offset": "270.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6106,
+    "name": "拆垛完成托盘出[0].右侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "272.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "拆垛完成托盘出[1].RGV到达左侧拆垛位",
+    "type": "bool",
+    "offset": "274.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "拆垛完成托盘出[1].左侧拆垛完成RGV允许进盘",
+    "type": "bool",
+    "offset": "274.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "拆垛完成托盘出[1].左侧拆垛完成RGV进盘完成",
+    "type": "bool",
+    "offset": "274.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6205,
+    "name": "拆垛完成托盘出[1].左侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "276.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "拆垛完成托盘出[1].RGV到达右侧拆垛位",
+    "type": "bool",
+    "offset": "278.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "拆垛完成托盘出[1].右侧拆垛完成RGV允许进盘",
+    "type": "bool",
+    "offset": "278.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "拆垛完成托盘出[1].右侧拆垛完成RGV进盘完成",
+    "type": "bool",
+    "offset": "278.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6206,
+    "name": "拆垛完成托盘出[1].右侧拆垛位收到标志位",
+    "type": "int",
+    "offset": "280.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV送空盘到达垒盘位目的地",
+    "type": "bool",
+    "offset": "282.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV送空盘请求空盘出",
+    "type": "bool",
+    "offset": "282.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV送空盘托盘号",
+    "type": "string[10]",
+    "offset": "284.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV送空盘收到标志位",
+    "type": "int",
+    "offset": "296.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV接空盘组到达垒盘位起始地",
+    "type": "bool",
+    "offset": "298.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV接空盘组允许空盘组入",
+    "type": "bool",
+    "offset": "298.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV接空盘组允许空盘组入完成",
+    "type": "bool",
+    "offset": "298.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV接空盘托盘号",
+    "type": "string[10]",
+    "offset": "300.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6107,
+    "name": "垒盘托盘[0].RGV接空盘组收到标志位",
+    "type": "int",
+    "offset": "312.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV送空盘到达垒盘位目的地",
+    "type": "bool",
+    "offset": "314.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV送空盘请求空盘出",
+    "type": "bool",
+    "offset": "314.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV送空盘托盘号",
+    "type": "string[10]",
+    "offset": "316.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV送空盘收到标志位",
+    "type": "int",
+    "offset": "328.0",
+    "length": 2
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV接空盘组到达垒盘位起始地",
+    "type": "bool",
+    "offset": "330.0",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV接空盘组允许空盘组入",
+    "type": "bool",
+    "offset": "330.1",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV接空盘组允许空盘组入完成",
+    "type": "bool",
+    "offset": "330.2",
+    "length": 1
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV接空盘托盘号",
+    "type": "string[10]",
+    "offset": "332.0",
+    "length": 12
+  },
+  {
+    "db": 500,
+    "station": 6108,
+    "name": "垒盘托盘[1].RGV接空盘组收到标志位",
+    "type": "int",
+    "offset": "344.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 0,
+    "name": "心跳",
+    "type": "bool",
+    "offset": "0.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆垛位空闲",
+    "type": "bool",
+    "offset": "2.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧请求出盘至RGV",
+    "type": "bool",
+    "offset": "2.1",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆垛位允许进盘",
+    "type": "bool",
+    "offset": "2.2",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆垛位允许进盘完成",
+    "type": "int",
+    "offset": "4.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧顶升位托盘号",
+    "type": "string[10]",
+    "offset": "6.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆垛位申请任务标志位",
+    "type": "int",
+    "offset": "18.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆垛位空闲",
+    "type": "bool",
+    "offset": "20.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧请求出盘至RGV",
+    "type": "bool",
+    "offset": "20.1",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆垛位允许进盘",
+    "type": "bool",
+    "offset": "20.2",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆垛位允许进盘完成",
+    "type": "int",
+    "offset": "22.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧顶升位托盘号",
+    "type": "string[10]",
+    "offset": "24.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆垛位申请任务标志位",
+    "type": "int",
+    "offset": "36.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛位空闲",
+    "type": "bool",
+    "offset": "38.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧请求出盘至RGV",
+    "type": "bool",
+    "offset": "38.1",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛位允许进盘",
+    "type": "bool",
+    "offset": "38.2",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛位允许进盘完成",
+    "type": "int",
+    "offset": "40.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛位托盘号",
+    "type": "string[10]",
+    "offset": "42.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛位申请任务标志位",
+    "type": "int",
+    "offset": "54.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛位空闲",
+    "type": "bool",
+    "offset": "56.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧请求出盘至RGV",
+    "type": "bool",
+    "offset": "56.1",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛位允许进盘",
+    "type": "bool",
+    "offset": "56.2",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛位允许进盘完成",
+    "type": "int",
+    "offset": "58.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛位托盘号",
+    "type": "string[10]",
+    "offset": "60.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛位申请任务标志位",
+    "type": "int",
+    "offset": "72.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆垛完成托盘请求出",
+    "type": "bool",
+    "offset": "74.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "76.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧托盘剩余箱数",
+    "type": "int",
+    "offset": "78.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧托盘类型",
+    "type": "int",
+    "offset": "80.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧托盘号",
+    "type": "string[10]",
+    "offset": "82.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "左侧拆垛完成申请任务标志位",
+    "type": "int",
+    "offset": "94.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆垛完成托盘请求出",
+    "type": "bool",
+    "offset": "96.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "98.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧托盘剩余箱数",
+    "type": "int",
+    "offset": "100.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧托盘类型",
+    "type": "int",
+    "offset": "102.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧托盘号",
+    "type": "string[10]",
+    "offset": "104.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "右侧拆垛完成申请任务标志位",
+    "type": "int",
+    "offset": "116.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛完成托盘请求出",
+    "type": "bool",
+    "offset": "118.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "120.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧托盘剩余箱数",
+    "type": "int",
+    "offset": "122.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧托盘类型",
+    "type": "int",
+    "offset": "124.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧托盘号",
+    "type": "string[10]",
+    "offset": "126.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "左侧拆垛完成申请任务标志位",
+    "type": "int",
+    "offset": "138.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛完成托盘请求出",
+    "type": "bool",
+    "offset": "140.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆整盘拆零盘",
+    "type": "int",
+    "offset": "142.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧托盘剩余箱数",
+    "type": "int",
+    "offset": "144.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧托盘类型",
+    "type": "int",
+    "offset": "146.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧托盘号",
+    "type": "string[10]",
+    "offset": "148.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "右侧拆垛完成申请任务标志位",
+    "type": "int",
+    "offset": "160.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "空盘允许进盘",
+    "type": "bool",
+    "offset": "162.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "空盘进盘完成",
+    "type": "int",
+    "offset": "164.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "空盘组请求入库",
+    "type": "bool",
+    "offset": "166.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘数量",
+    "type": "int",
+    "offset": "168.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号1",
+    "type": "string[10]",
+    "offset": "170.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号2",
+    "type": "string[10]",
+    "offset": "182.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号3",
+    "type": "string[10]",
+    "offset": "194.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号4",
+    "type": "string[10]",
+    "offset": "206.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号5",
+    "type": "string[10]",
+    "offset": "218.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号6",
+    "type": "string[10]",
+    "offset": "230.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号7",
+    "type": "string[10]",
+    "offset": "242.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号8",
+    "type": "string[10]",
+    "offset": "254.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号9",
+    "type": "string[10]",
+    "offset": "266.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号10",
+    "type": "string[10]",
+    "offset": "278.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号11",
+    "type": "string[10]",
+    "offset": "290.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号12",
+    "type": "string[10]",
+    "offset": "302.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号13",
+    "type": "string[10]",
+    "offset": "314.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号14",
+    "type": "string[10]",
+    "offset": "326.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "托盘号15",
+    "type": "string[10]",
+    "offset": "338.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6107,
+    "name": "空盘组请求入库申请标志位",
+    "type": "int",
+    "offset": "350.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "空盘允许进盘",
+    "type": "bool",
+    "offset": "352.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "空盘进盘完成",
+    "type": "int",
+    "offset": "354.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "空盘组请求入库",
+    "type": "bool",
+    "offset": "356.0",
+    "length": 1
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘数量",
+    "type": "int",
+    "offset": "358.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号1",
+    "type": "string[10]",
+    "offset": "360.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号2",
+    "type": "string[10]",
+    "offset": "372.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号3",
+    "type": "string[10]",
+    "offset": "384.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号4",
+    "type": "string[10]",
+    "offset": "396.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号5",
+    "type": "string[10]",
+    "offset": "408.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号6",
+    "type": "string[10]",
+    "offset": "420.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号7",
+    "type": "string[10]",
+    "offset": "432.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号8",
+    "type": "string[10]",
+    "offset": "444.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号9",
+    "type": "string[10]",
+    "offset": "456.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号10",
+    "type": "string[10]",
+    "offset": "468.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号11",
+    "type": "string[10]",
+    "offset": "480.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号12",
+    "type": "string[10]",
+    "offset": "492.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号13",
+    "type": "string[10]",
+    "offset": "504.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号14",
+    "type": "string[10]",
+    "offset": "516.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "托盘号15",
+    "type": "string[10]",
+    "offset": "528.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6108,
+    "name": "空盘组请求入库申请标志位",
+    "type": "int",
+    "offset": "540.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "拆垛位产品信息申请[0].左侧托盘号",
+    "type": "string[10]",
+    "offset": "542.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6105,
+    "name": "拆垛位产品信息申请[0].左侧拆垛位产品信息申请标志位",
+    "type": "int",
+    "offset": "554.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "拆垛位产品信息申请[0].右侧托盘号",
+    "type": "string[10]",
+    "offset": "556.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6106,
+    "name": "拆垛位产品信息申请[0].右侧拆垛位产品信息申请标志位",
+    "type": "int",
+    "offset": "568.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "拆垛位产品信息申请[1].左侧托盘号",
+    "type": "string[10]",
+    "offset": "570.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6205,
+    "name": "拆垛位产品信息申请[1].左侧拆垛位产品信息申请标志位",
+    "type": "int",
+    "offset": "582.0",
+    "length": 2
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "拆垛位产品信息申请[1].右侧托盘号",
+    "type": "string[10]",
+    "offset": "584.0",
+    "length": 12
+  },
+  {
+    "db": 600,
+    "station": 6206,
+    "name": "拆垛位产品信息申请[1].右侧拆垛位产品信息申请标志位",
+    "type": "int",
+    "offset": "596.0",
+    "length": 2
+  }
+]

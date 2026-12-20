@@ -44,7 +44,13 @@ namespace SJZ_WCS.Controllers
             {
                 byte[] data = HexCodec.FromHex(request.Hex);
                 DestackerDb500 model = PLCDb500Codec.Parse(data);
-                return Ok(new { success = true, length = data.Length, model });
+                return Ok(new
+                {
+                    success = true,
+                    length = data.Length,
+                    model,
+                    modelCn = PLCDb500Codec.ToChineseModel(model)
+                });
             }
             catch (Exception ex)
             {
@@ -61,7 +67,13 @@ namespace SJZ_WCS.Controllers
             {
                 byte[] data = HexCodec.FromHex(request.Hex);
                 DestackerDb600 model = PLCDb600Codec.Parse(data);
-                return Ok(new { success = true, length = data.Length, model });
+                return Ok(new
+                {
+                    success = true,
+                    length = data.Length,
+                    model,
+                    modelCn = PLCDb600Codec.ToChineseModel(model)
+                });
             }
             catch (Exception ex)
             {

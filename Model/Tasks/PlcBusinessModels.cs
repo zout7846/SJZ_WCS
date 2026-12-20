@@ -1,4 +1,4 @@
-﻿using SqlSugar;
+﻿﻿using SqlSugar;
 
 namespace Model.Tasks
 {
@@ -41,9 +41,18 @@ namespace Model.Tasks
     {
         public bool RequestOut { get; set; }
         public short WholePallet { get; set; }
-        public short RemainingBoxes { get; set; }
+        /// <summary>PLC 上报的已拆数量（2026-12-11 起由剩余箱数改为已拆数量，完成后保留最终值）。</summary>
+        public short DestackedBoxes { get; set; }
         public short PalletType { get; set; }
         public string PalletNo { get; set; } = "";
+        public short RequestFlag { get; set; }
+    }
+
+    /// <summary>DB600 拆垛完成申请：PLC 告知本侧托盘已拆完，WCS 核对数量后再写 DB500 确认。</summary>
+    public class DestackerCompleteRequest
+    {
+        public string PalletNo { get; set; } = "";
+        /// <summary>PLC 发送 1 表示申请，WCS 收到并确认后清 0。</summary>
         public short RequestFlag { get; set; }
     }
 
@@ -53,7 +62,6 @@ namespace Model.Tasks
         public bool InDone { get; set; }
         public bool PickStationIdle { get; set; }
         public bool RequestOut { get; set; }
-        public short TaskType { get; set; }
         public short PalletCount { get; set; }
         public string[] PalletNos { get; set; } = new string[15];
         public short RequestFlag { get; set; }

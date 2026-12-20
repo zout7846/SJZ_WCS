@@ -15,7 +15,7 @@ namespace Model.Entities
         //工位号
         [SugarColumn(IsNullable = true)]
         public int? StationId { get; set; }
-        //纸箱规格名称：新增时必填且唯一；保留可空列以兼容历史记录。
+        //纸箱规格名称：新增时必填；允许重名，物料代码保持唯一
         [SugarColumn(Length = 100, IsNullable = true)]
         public string? BoxSpecName { get; set; } = "";
         // WMS 物料代码，全库唯一。历史规格可留空，绑定代码后才参与 WMS 查找。

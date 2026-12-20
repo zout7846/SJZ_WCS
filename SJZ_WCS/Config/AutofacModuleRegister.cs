@@ -69,6 +69,9 @@ namespace SJZ_WCS.Config
             builder.RegisterType<PlcBackgroundService>().As<IHostedService>().SingleInstance();
             builder.RegisterType<RgvBackgroundService>().SingleInstance();
             builder.RegisterType<TaskSchedulingBackgroundService>().SingleInstance();
+
+            /// 9. 国内模式扫码记录自动上报 WMS：PLC 合格已先回写，WMS 上报失败按间隔自动重发。
+            builder.RegisterType<WmsScanReportBackgroundService>().As<IHostedService>().SingleInstance();
         }
     }
 }

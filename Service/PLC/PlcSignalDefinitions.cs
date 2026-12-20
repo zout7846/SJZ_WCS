@@ -46,23 +46,23 @@ namespace Service.PLC
     }
 
     /// <summary>
-    /// 2026-12-05 拆垛协议点位。
+    /// 2026-12-15 拆垛协议点位。
     /// 四台拆垛 PLC 使用完全相同的 DB500 / DB600 偏移，只有工位号按设备序号增加 200
     /// （PLC1 61xx/62xx，PLC2 63xx/64xx，PLC3 65xx/66xx，PLC4 67xx）。
-    /// DB500 业务写入 250 字节，DB600 完整读取 750 字节。
-    /// 无工位的心跳和扫码信息用 stationno=0，并以名称区分扫码组。
+    /// DB500 完整长度 306 字节，DB600 完整长度 794 字节。
+    /// 无工位的心跳、扫码信息和拆垛完成确认用 stationno=0，并以名称区分分组。
     /// </summary>
     public static class PlcSignalDefinitions
     {
-        // DB500 完整长度 446；业务只写拆垛位信息（2～249），不整块覆盖后面的控制区。
-        public const int Db500Length = 446;
-        public const int Db500BusinessWriteLength = 250;
+        // DB500 完整长度 306；业务自动写入拆垛位信息（2～241）、拆垛完成确认（242～257）和扫码信息（258～269）。
+        public const int Db500Length = 306;
+        public const int Db500BusinessWriteLength = 270;
 
-        // DB600 完整长度 750。
-        public const int Db600Length = 750;
+        // DB600 完整长度 794；786～793 为安全门状态和状态标志位。
+        public const int Db600Length = 794;
 
-        // 工位实时托盘号从 586 开始，最后一个 6206 位于 718，占 12 字节。
-        public const int StationPalletStart = 586;
+        // 工位实时托盘号从 642 开始，最后一个 6206 位于 774，占 12 字节。
+        public const int StationPalletStart = 642;
 
         public static IReadOnlyList<SignalDef> BasePoints { get; } = BuildBasePoints();
 
@@ -110,16 +110,28 @@ namespace Service.PLC
                 }
             }
 
-            // DB500 扫码信息：两组各 4 字节（结果 Int + 收到标志 Int）。
-            Int(500, 0, "扫码信息[0].扫码信息合格不合格", 242);
-            Int(500, 0, "扫码信息[0].扫码信息收到标志位", 244);
-            Int(500, 0, "扫码信息[1].扫码信息合格不合格", 246);
-            Int(500, 0, "扫码信息[1].扫码信息收到标志位", 248);
+            // DB500 拆垛完成申请信息：两组各 8 字节（左右侧确认信号 + 收到标志）。
+            for (int block = 0; block < 2; block++)
+            {
+                int b = 242 + block * 8;
+                Int(500, 0, "拆垛完成申请信息[" + block + "].左侧拆垛完成上位机确认信号", b + 0);
+                Int(500, 0, "拆垛完成申请信息[" + block + "].左侧拆垛完成收到标志位", b + 2);
+                Int(500, 0, "拆垛完成申请信息[" + block + "].右侧拆垛完成上位机确认信号", b + 4);
+                Int(500, 0, "拆垛完成申请信息[" + block + "].右侧拆垛完成收到标志位", b + 6);
+            }
+
+            // DB500 扫码信息：两组各 6 字节（结果 Int + 收到标志 Int + 超时报警 Int）。
+            Int(500, 0, "扫码信息[0].扫码信息合格不合格", 258);
+            Int(500, 0, "扫码信息[0].扫码信息收到标志位", 260);
+            Int(500, 0, "扫码信息[0].扫码信息超时报警", 262);
+            Int(500, 0, "扫码信息[1].扫码信息合格不合格", 264);
+            Int(500, 0, "扫码信息[1].扫码信息收到标志位", 266);
+            Int(500, 0, "扫码信息[1].扫码信息超时报警", 268);
 
             // DB500 RGV 比对状态：仅用于人工核对和异常复位，不随业务整块下发。
             for (int block = 0; block < 2; block++)
             {
-                int b = 410 + block * 18;
+                int b = 270 + block * 18;
                 int station = 6101 + block * 100;
                 Str(500, station, "RGV比对托盘号", b + 0);
                 Int(500, station, "RGV托盘异常类型", b + 12);
@@ -146,32 +158,44 @@ namespace Service.PLC
                 Int(600, right, "右侧拆垛位申请任务标志位", start + 30);
             }
 
-            // DB600 拆垛完成托盘出申请：每块 46 字节，右块尾部为拣选口空闲位。
+            // DB600 拆垛完成申请：每组 28 字节，左右托盘号 + 申请标志（122 / 150）。
             for (int block = 0; block < 2; block++)
             {
-                int start = 66 + block * 46;
+                int start = 122 + block * 28;
+                int left = 6105 + block * 100;
+                int right = left + 1;
+                Str(600, left, "拆垛完成申请[" + block + "].左侧拆垛完成托盘号", start + 0);
+                Int(600, left, "拆垛完成申请[" + block + "].左侧拆垛完成申请标志位", start + 12);
+                Str(600, right, "拆垛完成申请[" + block + "].右侧拆垛完成托盘号", start + 14);
+                Int(600, right, "拆垛完成申请[" + block + "].右侧拆垛完成申请标志位", start + 26);
+            }
+
+            // DB600 拆垛完成托盘出申请：每块 46 字节，右块尾部为拣选口空闲位（222/268）。
+            for (int block = 0; block < 2; block++)
+            {
+                int start = 178 + block * 46;
                 int left = 6105 + block * 100;
                 int right = left + 1;
                 int pick = 6101 + block * 100;
                 Bool(600, left, "左侧拆垛完成托盘请求出", start, 0);
                 Int(600, left, "左侧拆整盘拆零盘", start + 2);
-                Int(600, left, "左侧托盘剩余箱数", start + 4);
+                Int(600, left, "左侧已拆数量", start + 4);
                 Int(600, left, "左侧托盘类型", start + 6);
                 Str(600, left, "左侧托盘号", start + 8);
                 Int(600, left, "左侧拆垛完成申请任务标志位", start + 20);
                 Bool(600, right, "右侧拆垛完成托盘请求出", start + 22, 0);
                 Int(600, right, "右侧拆整盘拆零盘", start + 24);
-                Int(600, right, "右侧托盘剩余箱数", start + 26);
+                Int(600, right, "右侧已拆数量", start + 26);
                 Int(600, right, "右侧托盘类型", start + 28);
                 Str(600, right, "右侧托盘号", start + 30);
                 Int(600, right, "右侧拆垛完成申请任务标志位", start + 42);
                 Bool(600, pick, "拣选口空闲状态", start + 44, 0);
             }
 
-            // DB600 垒盘空托盘入库申请：每台叠盘机 186 字节；任务类型为 Byte（159.0 / 345.0）。
+            // DB600 垒盘空托盘入库申请：每台叠盘机 186 字节；任务类型为 Byte（271.0 / 457.0）。
             for (int block = 0; block < 2; block++)
             {
-                int start = 158 + block * 186;
+                int start = 270 + block * 186;
                 int station = 6107 + block;
                 Bool(600, station, "空盘允许进盘", start, 0);
                 Bool(600, station, "空盘进盘完成", start, 1);
@@ -187,7 +211,7 @@ namespace Service.PLC
             // DB600 拆垛位产品信息申请：每组 28 字节，左右托盘号 + 申请标志。
             for (int block = 0; block < 2; block++)
             {
-                int start = 530 + block * 28;
+                int start = 66 + block * 28;
                 int left = 6105 + block * 100;
                 int right = left + 1;
                 Str(600, left, "拆垛位产品信息申请[" + block + "].左侧托盘号", start + 0);
@@ -196,26 +220,17 @@ namespace Service.PLC
                 Int(600, right, "拆垛位产品信息申请[" + block + "].右侧拆垛位产品信息申请标志位", start + 26);
             }
 
-            // DB600 工位实时托盘号：586 起，每个工位一个 String[10]。
+            // DB600 工位实时托盘号：642 起，每个工位一个 String[10]。
             int[] palletStations = { 6101, 6102, 6103, 6105, 6106, 6107, 6108, 6201, 6202, 6203, 6205, 6206 };
             for (int i = 0; i < palletStations.Length; i++)
-                Str(600, palletStations[i], "工位托盘号", 586 + i * 12);
+                Str(600, palletStations[i], "工位托盘号", 642 + i * 12);
 
-            // DB600 拆垛数量：6105/6106/6205/6206，各 2 字节。
-            Int(600, 6105, "拆垛数量", 730);
-            Int(600, 6106, "拆垛数量", 732);
-            Int(600, 6205, "拆垛数量", 734);
-            Int(600, 6206, "拆垛数量", 736);
-
-            // DB600 垒盘状态：0 未满 / 1 满。
-            Int(600, 6107, "垒盘状态", 738);
-            Int(600, 6108, "垒盘状态", 740);
-
-            // DB600 拆垛状态：0 未拆 / 1 拆垛中。
-            Int(600, 6105, "拆垛状态", 742);
-            Int(600, 6106, "拆垛状态", 744);
-            Int(600, 6205, "拆垛状态", 746);
-            Int(600, 6206, "拆垛状态", 748);
+            // DB600 安全门：门1=61站群（786/788），门2=62站群（790/792）。
+            // 状态：1=打开，0=关闭；状态标志位由 WCS 异常恢复时清 0。
+            Int(600, 6101, "安全门1状态", 786);
+            Int(600, 6101, "安全门1状态标志位", 788);
+            Int(600, 6201, "安全门2状态", 790);
+            Int(600, 6201, "安全门2状态标志位", 792);
 
             return points;
         }

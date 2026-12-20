@@ -67,8 +67,31 @@ namespace Service.Protocol
             if (length == 0) return ReadPalletNoWithoutLength(data, offset, capacity);
             if (capacity > 10 || length > capacity)
                 throw new IOException("PLC 托盘号 String[10] 长度不合法");
-            return Encoding.ASCII.GetString(data, offset + 2, length);
+            return NormalizePalletNo(Encoding.ASCII.GetString(data, offset + 2, length));
         }
+
+        /// <summary>
+        /// PLC 托盘号清理：X/x 是未写入位的填充符，其他非字母数字字符也视为非法，一并去掉。
+        /// </summary>
+        public static string NormalizePalletNo(string value)
+        {
+            if (value.Length == 0) return value;
+            StringBuilder builder = new StringBuilder(value.Length);
+            foreach (char c in value)
+            {
+                if (c is >= '0' and <= '9'
+                    || c is >= 'A' and <= 'Z' and not 'X'
+                    || c is >= 'a' and <= 'z' and not 'x')
+                {
+                    builder.Append(c);
+                }
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>读取 PLC 托盘号字符串，并去掉 X 填充和其他非法字符。</summary>
+        public static string ReadPalletString(byte[] data, int byteOffset, int maxLength)
+            => NormalizePalletNo(ReadString(data, byteOffset, maxLength));
 
         /// <summary>长度字节未维护时最多读取 10 个字符；出现 NUL 或非可打印 ASCII 认为整槽无效。</summary>
         private static string ReadPalletNoWithoutLength(byte[] data, int offset, int capacity)
@@ -82,13 +105,13 @@ namespace Service.Protocol
                 byte value = data[offset + 2 + i];
                 if (value < 0x20 || value > 0x7E) return "";
             }
-            return Encoding.ASCII.GetString(data, offset + 2, length);
+            return NormalizePalletNo(Encoding.ASCII.GetString(data, offset + 2, length));
         }
 
         /// <summary>
         /// 读 S7 String：位置 byteOffset 起是头 2 字节（最大字符数、实际字符数），随后 ASCII。
-        /// 头字节不可信（最大长度异常或实际长度 &gt; 最大长度）或实际长度未维护为 0 时，按 NUL 截断兜底，
-        /// 避免读出 PLC 未初始化时的脏数据；现场 PLC 直接写字符区、不更新实际长度字节时也能读到托盘号。
+        /// 最大长度合法时以实际长度为准（实际长度 0 表示空串，字符区残留不再读出）；
+        /// 只有头字节不可信（最大长度异常或实际长度 &gt; 最大长度）才按 NUL 截断兜底。
         /// </summary>
         public static string ReadString(byte[] data, int byteOffset, int maxLength)
         {
@@ -100,7 +123,7 @@ namespace Service.Protocol
             int declaredMax = data[byteOffset];
             int actualLength = data[byteOffset + 1];
             int length;
-            if (declaredMax > 0 && declaredMax <= maxLength && actualLength > 0 && actualLength <= maxLength)
+            if (declaredMax > 0 && declaredMax <= maxLength && actualLength <= maxLength)
             {
                 length = actualLength;
             }

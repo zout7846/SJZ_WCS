@@ -84,10 +84,22 @@ public sealed class WmsTaskClient(IHttpClientFactory clients, IConfiguration con
             _ => throw new InvalidOperationException("未知 WMS 拣选方式 " + found.PickMode)
         };
 
-        // PLC 以整箱计数。若 WMS 单位或数量需要换算，不能直接把件数下发为箱数。
+        // PLC 以整箱计数。WMS 单位允许通过 Wms:BoxUnits 扩展（例如箱/件），
+        // 未配置时仍只认 BoxUnit，避免把不同口径的件数直接当作箱数下发。
         string boxUnit = configuration["Wms:BoxUnit"] ?? "箱";
-        if (!string.Equals(found.Unit, boxUnit, StringComparison.Ordinal))
-            throw new InvalidOperationException("等待 WMS 任务单位与 PLC 箱数口径一致：" + found.Unit);
+        string[]? configuredUnits = configuration.GetSection("Wms:BoxUnits").Get<string[]>();
+        HashSet<string> allowedUnits = new(StringComparer.Ordinal);
+        if (configuredUnits != null)
+        {
+            foreach (string unit in configuredUnits)
+            {
+                if (!string.IsNullOrWhiteSpace(unit)) allowedUnits.Add(unit.Trim());
+            }
+        }
+        if (allowedUnits.Count == 0) allowedUnits.Add(boxUnit);
+        if (found.Unit == null || !allowedUnits.Contains(found.Unit))
+            throw new InvalidOperationException("等待 WMS 任务单位与 PLC 箱数口径一致："
+                + (found.Unit ?? "空") + "（允许：" + string.Join("/", allowedUnits) + "）");
         if (found.PalletQuantity == null || found.PlannedQuantity == null || found.ConfirmedQuantity == null
             || found.ConfirmedQuantity < 0 || found.PlannedQuantity > found.PalletQuantity
             || found.ConfirmedQuantity > found.PlannedQuantity)
@@ -152,19 +164,23 @@ public sealed class WmsTaskClient(IHttpClientFactory clients, IConfiguration con
     {
         // 出盘可由 PLC 独立发起。缺少 WMS 任务号时按托盘和工位重查，不要求前置入盘任务。
         await EnsureOutboundTaskAsync(task, requirePicking: false, token);
-        if (task.wmsoutboundtaskid <= 0 || task.destackboxcount <= 0)
+        // 一期国内模式按实际扫码箱数上报；国外模式按拆垛完成时固化的已拆垛数量上报。
+        int reportQuantity;
+        if (task.groupno == 1 && task.wmsscanrequired) reportQuantity = task.visionscancount;
+        else reportQuantity = task.actualdestackcount > 0 ? task.actualdestackcount : task.destackboxcount;
+        if (task.wmsoutboundtaskid <= 0 || reportQuantity <= 0)
             throw new InvalidOperationException("等待已核对的 WMS 出库任务号和实绩数量");
 
         string workstation = task.stationno.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        int expectedConfirmed = task.wmsconfirmedquantity + task.destackboxcount;
+        int expectedConfirmed = task.wmsconfirmedquantity + reportQuantity;
         if (!task.wmsscanrequired)
         {
             // 按数量的回告使用任务号固定流水。轮询重试和进程重启都发送相同参数。
             string requestId = task.taskno + ":quantity";
             WmsOperationReceipt? receipt = await SendOutboundReportAsync(
                 new WmsOutboundReportRequest(requestId, task.wmsoutboundtaskid, task.palletno,
-                    Quantity: task.destackboxcount, Unit: task.wmsunit, Workstation: workstation), token);
-            return CheckReport(receipt, requestId, task.destackboxcount, expectedConfirmed);
+                    Quantity: reportQuantity, Unit: task.wmsunit, Workstation: workstation), token);
+            return CheckReport(receipt, requestId, reportQuantity, expectedConfirmed);
         }
 
         // 监管码从首次发送前落库的 JSON 取值。每个码的序号在重启后保持一致。
@@ -246,13 +262,10 @@ public sealed class WmsTaskClient(IHttpClientFactory clients, IConfiguration con
 
     public async Task<bool?> RequestStackInboundAsync(TaskInfo task, string[] palletNos, CancellationToken token)
     {
-        int filledCount = 0;
-        foreach (string pallet in palletNos)
-        {
-            if (!string.IsNullOrWhiteSpace(pallet)) filledCount++;
-        }
-        if (palletNos.Length != 15 || palletNos[14] != task.palletno || task.palletcount <= 0
-            || filledCount != task.palletcount)
+        // 最底层托盘槽号等于托盘数量：7 个托盘取第 7 槽，15 个取第 15 槽。
+        int bottomSlot = task.palletcount - 1;
+        if (palletNos.Length != 15 || bottomSlot < 0 || bottomSlot >= 15
+            || palletNos[bottomSlot] != task.palletno)
             throw new InvalidOperationException("空托盘组的底盘号或数量与原申请清单不一致");
         string port = RequireInboundPort(task);
         string requestId = task.taskno + ":empty-pallets";
@@ -356,14 +369,18 @@ public sealed class WmsTaskClient(IHttpClientFactory clients, IConfiguration con
             || baseUri.Scheme is not ("http" or "https"))
             return default;
 
-        string requestText = LimitBody(JsonSerializer.Serialize(body, JsonOptions));
+        bool fullBody = endpoint == "outbound/orders/progress";
+        string rawRequest = JsonSerializer.Serialize(body, JsonOptions);
+        string requestText = fullBody ? rawRequest : LimitBody(rawRequest);
         Stopwatch stopwatch = Stopwatch.StartNew();
         bool logged = false;
         using HttpClient client = clients.CreateClient("GuolongWms");
         try
         {
             using HttpResponseMessage response = await SendAsync(client, new Uri(baseUri, Api + endpoint), body, token);
-            string responseText = LimitBody(await response.Content.ReadAsStringAsync(token));
+            // 完整正文用于解析；截断只用于日志，避免大报文撑爆日志表。
+            string responseBody = await response.Content.ReadAsStringAsync(token);
+            string responseText = fullBody ? responseBody : LimitBody(responseBody);
             stopwatch.Stop();
 
             // 查询类 404 是“无结果”，属于正常业务返回。
@@ -389,7 +406,8 @@ public sealed class WmsTaskClient(IHttpClientFactory clients, IConfiguration con
                 if ((int)response.StatusCode >= 500 || response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests)
                     throw new IOException("等待 " + message);
                 if (endpoint == "outbound/reports" && response.StatusCode is
-                    (HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict))
+                    (HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict
+                        or HttpStatusCode.UnprocessableEntity))
                     throw new WmsReportRejectedException(message);
                 if (response.StatusCode == HttpStatusCode.Conflict && endpoint.StartsWith("inbound/", StringComparison.Ordinal))
                     throw new WmsInboundConflictException(message);
@@ -398,7 +416,7 @@ public sealed class WmsTaskClient(IHttpClientFactory clients, IConfiguration con
 
             try
             {
-                using JsonDocument json = JsonDocument.Parse(responseText);
+                using JsonDocument json = JsonDocument.Parse(responseBody);
                 JsonElement root = json.RootElement;
                 if (root.ValueKind != JsonValueKind.Object
                     || (root.TryGetProperty("success", out JsonElement success) && success.ValueKind == JsonValueKind.False)

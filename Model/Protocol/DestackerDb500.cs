@@ -1,6 +1,6 @@
 namespace Model.Protocol
 {
-    /// <summary>拆垛 DB500：WCS → PLC；业务只写拆垛位信息和扫码信息。地址来源：2026-12-04 拆垛接收上位机数据 PDF。</summary>
+    /// <summary>拆垛 DB500：WCS → PLC；业务写拆垛位信息、拆垛完成确认、扫码信息和 RGV 对比。地址来源：2026-12-15 拆垛接收上位机数据 PDF。</summary>
     public class DestackerDb500
     {
         // 拆垛位信息[0]，起始字节 2。
@@ -9,11 +9,57 @@ namespace Model.Protocol
         // 拆垛位信息[1]，起始字节 122。
         public DestackerStationInfo Station1 { get; set; } = new DestackerStationInfo();
 
-        // 扫码信息[0]，起始字节 242。
+        // 拆垛完成申请信息[0]，起始字节 242。
+        public DestackerCompleteConfirmInfo Complete0 { get; set; } = new DestackerCompleteConfirmInfo();
+
+        // 拆垛完成申请信息[1]，起始字节 250。
+        public DestackerCompleteConfirmInfo Complete1 { get; set; } = new DestackerCompleteConfirmInfo();
+
+        // 扫码信息[0]，起始字节 258。
         public DestackerScanInfo Scan0 { get; set; } = new DestackerScanInfo();
 
-        // 扫码信息[1]，起始字节 246。
+        // 扫码信息[1]，起始字节 264。
         public DestackerScanInfo Scan1 { get; set; } = new DestackerScanInfo();
+
+        // RGV对比状态[0]，起始字节 270（RGV01，IP 204）。
+        public DestackerRgvCompareInfo RgvCompare0 { get; set; } = new DestackerRgvCompareInfo();
+
+        // RGV对比状态[1]，起始字节 288（RGV02，IP 200）。
+        public DestackerRgvCompareInfo RgvCompare1 { get; set; } = new DestackerRgvCompareInfo();
+
+    }
+
+    /// <summary>拆垛完成申请信息：左右侧确认信号和收到标志；偏移相对所属区块起点。</summary>
+    public class DestackerCompleteConfirmInfo
+    {
+        // 左侧拆垛完成上位机确认信号，偏移 0.0；0=通用入库，1=空托盘入库，2=托盘号不一致。
+        public short LeftConfirm { get; set; }
+
+        // 左侧拆垛完成收到标志位，偏移 2.0；上位机发送为 1，PLC 接收后改为 0。
+        public short LeftReceivedFlag { get; set; }
+
+        // 右侧拆垛完成上位机确认信号，偏移 4.0。
+        public short RightConfirm { get; set; }
+
+        // 右侧拆垛完成收到标志位，偏移 6.0。
+        public short RightReceivedFlag { get; set; }
+
+    }
+
+    /// <summary>RGV对比状态；偏移相对所属区块起点。</summary>
+    public class DestackerRgvCompareInfo
+    {
+        // 托盘号，偏移 0.0。
+        public string PalletNo { get; set; } = "";
+
+        // 托盘异常类型，偏移 12.0。
+        public short ExceptionType { get; set; }
+
+        // 托盘异常状态，偏移 14.0；1=托盘异常，0=托盘正常。
+        public short ExceptionStatus { get; set; }
+
+        // 收到标志位，偏移 16.0；WCS 最后写 1，PLC 接收后清 0。
+        public short RgvReceivedFlag { get; set; }
 
     }
 
@@ -153,6 +199,9 @@ namespace Model.Protocol
 
         // 扫码信息收到标志位，偏移 2.0；WCS 最后写 1，PLC 接收后清 0。
         public short ReceivedFlag { get; set; }
+
+        // 扫码信息超时报警，偏移 4.0；1=超时报警，2=补发成功，数据清零。
+        public short TimeoutAlarm { get; set; }
 
     }
 

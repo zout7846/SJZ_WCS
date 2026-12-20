@@ -229,7 +229,10 @@ namespace Service.Logging
             row.module = Truncate(entry.Module, ModuleMaxLength);
             row.action = Truncate(entry.Action, ActionMaxLength);
             row.content = Truncate(entry.Content, ContentMaxLength);
-            row.detail = Truncate(entry.Detail, DetailMaxLength);
+            // 出库进度接口报文要求完整留档，不截断；其余日志仍按上限截断，避免异常堆栈等撑大日志。
+            row.detail = entry.Category == LogCategory.Wms && entry.Target == "outbound/orders/progress"
+                ? entry.Detail
+                : Truncate(entry.Detail, DetailMaxLength);
             row.target = Truncate(entry.Target, TargetMaxLength);
             row.userid = Truncate(entry.UserId, UserMaxLength);
             row.username = Truncate(entry.UserName, UserMaxLength);

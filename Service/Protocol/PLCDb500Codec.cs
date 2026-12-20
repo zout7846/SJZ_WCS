@@ -1,12 +1,13 @@
 using Model.Protocol;
 using Service.PLC;
+using System.Text.Json.Nodes;
 
 namespace Service.Protocol
 {
-    /// <summary>DB500 编解码：WCS → PLC；业务只写拆垛位信息和扫码信息。按 2026-12-04 地址逐字段读写。</summary>
+    /// <summary>DB500 编解码：WCS → PLC；按 2026-12-15 地址逐字段读写。</summary>
     public static class PLCDb500Codec
     {
-        public const int Length = PlcSignalDefinitions.Db500BusinessWriteLength;
+        public const int Length = PlcSignalDefinitions.Db500Length;
 
         /// <summary>解析 DB500 缓冲区；地址空隙不作为业务字段。</summary>
         public static DestackerDb500 Parse(byte[] data)
@@ -18,8 +19,12 @@ namespace Service.Protocol
             DestackerDb500 model = new DestackerDb500();
             model.Station0 = ParseDestackerStationInfo(data, 2); // 拆垛位信息[0]
             model.Station1 = ParseDestackerStationInfo(data, 122); // 拆垛位信息[1]
-            model.Scan0 = ParseDestackerScanInfo(data, 242); // 扫码信息[0]
-            model.Scan1 = ParseDestackerScanInfo(data, 246); // 扫码信息[1]
+            model.Complete0 = ParseCompleteConfirmInfo(data, 242); // 拆垛完成申请信息[0]
+            model.Complete1 = ParseCompleteConfirmInfo(data, 250); // 拆垛完成申请信息[1]
+            model.Scan0 = ParseDestackerScanInfo(data, 258); // 扫码信息[0]
+            model.Scan1 = ParseDestackerScanInfo(data, 264); // 扫码信息[1]
+            model.RgvCompare0 = ParseDestackerRgvCompareInfo(data, 270); // RGV对比状态[0]
+            model.RgvCompare1 = ParseDestackerRgvCompareInfo(data, 288); // RGV对比状态[1]
             return model;
         }
 
@@ -29,8 +34,12 @@ namespace Service.Protocol
             byte[] data = new byte[Length];
             WriteDestackerStationInfo(data, 2, model.Station0);
             WriteDestackerStationInfo(data, 122, model.Station1);
-            WriteDestackerScanInfo(data, 242, model.Scan0);
-            WriteDestackerScanInfo(data, 246, model.Scan1);
+            WriteCompleteConfirmInfo(data, 242, model.Complete0);
+            WriteCompleteConfirmInfo(data, 250, model.Complete1);
+            WriteDestackerScanInfo(data, 258, model.Scan0);
+            WriteDestackerScanInfo(data, 264, model.Scan1);
+            WriteDestackerRgvCompareInfo(data, 270, model.RgvCompare0);
+            WriteDestackerRgvCompareInfo(data, 288, model.RgvCompare1);
             return data;
         }
 
@@ -40,10 +49,18 @@ namespace Service.Protocol
             List<DbFieldInfo> fields = new List<DbFieldInfo>();
             AddDestackerStationInfoLayout(fields, 2, "Station0");
             AddDestackerStationInfoLayout(fields, 122, "Station1");
-            AddDestackerScanInfoLayout(fields, 242, "Scan0");
-            AddDestackerScanInfoLayout(fields, 246, "Scan1");
+            AddCompleteConfirmInfoLayout(fields, 242, "Complete0");
+            AddCompleteConfirmInfoLayout(fields, 250, "Complete1");
+            AddDestackerScanInfoLayout(fields, 258, "Scan0");
+            AddDestackerScanInfoLayout(fields, 264, "Scan1");
+            AddDestackerRgvCompareInfoLayout(fields, 270, "RgvCompare0");
+            AddDestackerRgvCompareInfoLayout(fields, 288, "RgvCompare1");
             return fields;
         }
+
+        /// <summary>返回中文属性名的模型副本，供接口直接显示；不参与写入。</summary>
+        public static JsonNode ToChineseModel(DestackerDb500 model)
+            => ChineseFieldNames.ToChinese(System.Text.Json.JsonSerializer.SerializeToNode(model)!);
 
         /// <summary>读取拆垛位信息：左右两侧各 58 字节业务数据。</summary>
         private static DestackerStationInfo ParseDestackerStationInfo(byte[] data, int start)
@@ -54,7 +71,7 @@ namespace Service.Protocol
             info.LeftPalletCount = S7Codec.ReadInt16(data, start + 14); // 左侧托盘箱数
             info.LeftWholePallet = S7Codec.ReadInt16(data, start + 16); // 左侧拆整盘拆零盘
             info.LeftBoxCount = S7Codec.ReadInt16(data, start + 18); // 左侧拆垛箱数
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 20, 10); // 左侧托盘号
+            info.LeftPalletNo = S7Codec.ReadPalletString(data, start + 20, 10); // 左侧托盘号
             info.LeftCartonLength = S7Codec.ReadInt16(data, start + 32); // 左侧纸箱长
             info.LeftCartonWidth = S7Codec.ReadInt16(data, start + 34); // 左侧纸箱宽
             info.LeftCartonHeight = S7Codec.ReadInt16(data, start + 36); // 左侧纸箱高
@@ -74,7 +91,7 @@ namespace Service.Protocol
             info.RightPalletCount = S7Codec.ReadInt16(data, start + 74); // 右侧托盘箱数
             info.RightWholePallet = S7Codec.ReadInt16(data, start + 76); // 右侧拆整盘拆零盘
             info.RightBoxCount = S7Codec.ReadInt16(data, start + 78); // 右侧拆垛箱数
-            info.RightPalletNo = S7Codec.ReadString(data, start + 80, 10); // 右侧托盘号
+            info.RightPalletNo = S7Codec.ReadPalletString(data, start + 80, 10); // 右侧托盘号
             info.RightCartonLength = S7Codec.ReadInt16(data, start + 92); // 右侧纸箱长
             info.RightCartonWidth = S7Codec.ReadInt16(data, start + 94); // 右侧纸箱宽
             info.RightCartonHeight = S7Codec.ReadInt16(data, start + 96); // 右侧纸箱高
@@ -182,12 +199,42 @@ namespace Service.Protocol
             fields.Add(new DbFieldInfo(prefix + ".RightReceivedFlag", start + 118, null, DbFieldKind.Int16, 0));
         }
 
+        /// <summary>读取拆垛完成申请信息：左右侧确认信号 + 收到标志，共 8 字节。</summary>
+        private static DestackerCompleteConfirmInfo ParseCompleteConfirmInfo(byte[] data, int start)
+        {
+            DestackerCompleteConfirmInfo info = new DestackerCompleteConfirmInfo();
+            info.LeftConfirm = S7Codec.ReadInt16(data, start + 0); // 左侧拆垛完成上位机确认信号
+            info.LeftReceivedFlag = S7Codec.ReadInt16(data, start + 2); // 左侧拆垛完成收到标志位
+            info.RightConfirm = S7Codec.ReadInt16(data, start + 4); // 右侧拆垛完成上位机确认信号
+            info.RightReceivedFlag = S7Codec.ReadInt16(data, start + 6); // 右侧拆垛完成收到标志位
+            return info;
+        }
+
+        /// <summary>写入拆垛完成申请信息缓冲区。</summary>
+        private static void WriteCompleteConfirmInfo(byte[] data, int start, DestackerCompleteConfirmInfo info)
+        {
+            S7Codec.WriteInt16(data, start + 0, info.LeftConfirm); // 左侧拆垛完成上位机确认信号
+            S7Codec.WriteInt16(data, start + 2, info.LeftReceivedFlag); // 左侧拆垛完成收到标志位
+            S7Codec.WriteInt16(data, start + 4, info.RightConfirm); // 右侧拆垛完成上位机确认信号
+            S7Codec.WriteInt16(data, start + 6, info.RightReceivedFlag); // 右侧拆垛完成收到标志位
+        }
+
+        /// <summary>加入拆垛完成申请信息字段布局。</summary>
+        private static void AddCompleteConfirmInfoLayout(List<DbFieldInfo> fields, int start, string prefix)
+        {
+            fields.Add(new DbFieldInfo(prefix + ".LeftConfirm", start + 0, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".LeftReceivedFlag", start + 2, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightConfirm", start + 4, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RightReceivedFlag", start + 6, null, DbFieldKind.Int16, 0));
+        }
+
         /// <summary>读取扫码信息。</summary>
         private static DestackerScanInfo ParseDestackerScanInfo(byte[] data, int start)
         {
             DestackerScanInfo info = new DestackerScanInfo();
             info.Result = S7Codec.ReadInt16(data, start + 0); // 扫码信息合格不合格
             info.ReceivedFlag = S7Codec.ReadInt16(data, start + 2); // 扫码信息收到标志位
+            info.TimeoutAlarm = S7Codec.ReadInt16(data, start + 4); // 扫码信息超时报警
             return info;
         }
 
@@ -196,6 +243,7 @@ namespace Service.Protocol
         {
             S7Codec.WriteInt16(data, start + 0, info.Result); // 扫码信息合格不合格
             S7Codec.WriteInt16(data, start + 2, info.ReceivedFlag); // 扫码信息收到标志位
+            S7Codec.WriteInt16(data, start + 4, info.TimeoutAlarm); // 扫码信息超时报警
         }
 
         /// <summary>加入扫码信息字段布局。</summary>
@@ -203,6 +251,36 @@ namespace Service.Protocol
         {
             fields.Add(new DbFieldInfo(prefix + ".Result", start + 0, null, DbFieldKind.Int16, 0));
             fields.Add(new DbFieldInfo(prefix + ".ReceivedFlag", start + 2, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".TimeoutAlarm", start + 4, null, DbFieldKind.Int16, 0));
+        }
+
+        /// <summary>读取 RGV 对比状态。</summary>
+        private static DestackerRgvCompareInfo ParseDestackerRgvCompareInfo(byte[] data, int start)
+        {
+            DestackerRgvCompareInfo info = new DestackerRgvCompareInfo();
+            info.PalletNo = S7Codec.ReadPalletString(data, start, 10); // 托盘号
+            info.ExceptionType = S7Codec.ReadInt16(data, start + 12); // 托盘异常类型
+            info.ExceptionStatus = S7Codec.ReadInt16(data, start + 14); // 托盘异常状态
+            info.RgvReceivedFlag = S7Codec.ReadInt16(data, start + 16); // 收到标志位
+            return info;
+        }
+
+        /// <summary>写入 RGV 对比状态缓冲区。</summary>
+        private static void WriteDestackerRgvCompareInfo(byte[] data, int start, DestackerRgvCompareInfo info)
+        {
+            S7Codec.WriteString(data, start, info.PalletNo, 10); // 托盘号
+            S7Codec.WriteInt16(data, start + 12, info.ExceptionType); // 托盘异常类型
+            S7Codec.WriteInt16(data, start + 14, info.ExceptionStatus); // 托盘异常状态
+            S7Codec.WriteInt16(data, start + 16, info.RgvReceivedFlag); // 收到标志位
+        }
+
+        /// <summary>加入 RGV 对比状态字段布局。</summary>
+        private static void AddDestackerRgvCompareInfoLayout(List<DbFieldInfo> fields, int start, string prefix)
+        {
+            fields.Add(new DbFieldInfo(prefix + ".PalletNo", start + 0, null, DbFieldKind.S7String, 10));
+            fields.Add(new DbFieldInfo(prefix + ".ExceptionType", start + 12, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".ExceptionStatus", start + 14, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo(prefix + ".RgvReceivedFlag", start + 16, null, DbFieldKind.Int16, 0));
         }
 
     }

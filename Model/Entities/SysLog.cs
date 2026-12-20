@@ -34,9 +34,9 @@ namespace Model.Entities
         [SugarColumn(Length = 500)]
         public string content { get; set; } = "";
 
-        /// <summary>详细信息（报文/堆栈/参数），用 text 类型避免截断</summary>
-        // ColumnDataType = "text"：显式指定 MySQL 列类型，避免长异常堆栈被 varchar(255) 截断
-        [SugarColumn(ColumnDataType = "text")]
+        /// <summary>详细信息（报文/堆栈/参数），用 longtext 类型避免截断</summary>
+        // ColumnDataType = "longtext"：出库进度接口等大报文需要完整留存，避免被 text 长度截断
+        [SugarColumn(ColumnDataType = "longtext")]
         public string detail { get; set; } = "";
 
         // 操作对象（设备名、任务号等）

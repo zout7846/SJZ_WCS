@@ -53,10 +53,20 @@ namespace Service.Tasks
             _stations.Add(new DestackerStationIo(Plc, PlcCode, stationNo, offset));
         }
 
+        /// <summary>按工位号取已登记的 DB600 入盘状态区；未登记返回 null。</summary>
+        protected DestackerStationIo? FindInboundStation(int stationNo)
+        {
+            foreach (DestackerStationIo io in _stations)
+            {
+                if (io.StationNo == stationNo) return io;
+            }
+            return null;
+        }
+
         /// <summary>登记 DB600 产品信息申请区。</summary>
         protected void AddProductRequestRead(int stationNo, int offset)
         {
-            _productRequests.Add(stationNo, new DestackerProductRequestIo(Plc, PlcCode, offset));
+            _productRequests.Add(stationNo, new DestackerProductRequestIo(Plc, PlcCode, offset, _logs));
         }
 
         protected DestackerProductRequestIo ProductRequest(int stationNo) => _productRequests[stationNo];
@@ -64,7 +74,7 @@ namespace Service.Tasks
         /// <summary>登记 DB500。产品数据后紧跟 2 字节收到标志。</summary>
         protected void AddStationWrite(int stationNo, int productOffset, int payloadLength)
         {
-            _productWriters.Add(stationNo, new DestackerProductWriter(Plc, PlcCode, productOffset, payloadLength));
+            _productWriters.Add(stationNo, new DestackerProductWriter(Plc, PlcCode, productOffset, payloadLength, _logs));
         }
 
         protected DestackerProductWriter ProductWriter(int stationNo) => _productWriters[stationNo];
@@ -165,6 +175,13 @@ namespace Service.Tasks
             _logs.WritePlc(LogRiskLevel.High, "PLC/" + PlcCode, "PalletFlow", message, target: task.palletno, success: false);
         }
 
+        /// <summary>记录 PLC 数据变化明细：字段名、前后值一并留痕，供任务调度页追溯。</summary>
+        protected void WritePlcDetail(LogRiskLevel riskLevel, string action, string content, string detail,
+            string palletNo)
+        {
+            _logs.WritePlc(riskLevel, "PLC/" + PlcCode, action, content, detail: detail, target: palletNo);
+        }
+
         /// <summary>记录一次由输送线 PLC 申请触发的新业务建单，便于按 PLC 分类追溯设备动作来源。</summary>
         protected void WritePlcTrigger(string operation, int stationNo, string palletNo)
         {
@@ -240,7 +257,14 @@ namespace Service.Tasks
             try
             {
                 Db.Ado.BeginTran();
-                await Db.Insertable(followUp).ExecuteCommandAsync();
+                followUp.id = await Db.Insertable(followUp).ExecuteReturnBigIdentityAsync();
+                if (followUp.businesstype == PlcTaskBusiness.DestackInspection)
+                {
+                    // 入盘阶段先收到的视觉扫码随拆垛检验任务移交，后续扫码数量和 NG 校验才能看到。
+                    await Db.Updateable<ScanRecord>().SetColumns(x => x.taskid == followUp.id)
+                        .Where(x => x.taskid == completed.id && x.stationgroup == completed.stationno / 100)
+                        .ExecuteCommandAsync();
+                }
                 int updated = await Db.Updateable<TaskInfo>()
                     .SetColumns(x => x.flowstep == 100)
                     .SetColumns(x => x.status == 8)
@@ -340,6 +364,29 @@ namespace Service.Tasks
             }
             if (task == null) return;
 
+            // 零拆回库前必须等本轮计划箱数的扫码上报全部发送完成，未完成时保持步骤9等待，不请求WMS。
+            string? scanPending = await PendingDestackScanReportAsync(task);
+            if (scanPending != null)
+            {
+                await AdvanceTaskAsync(task, () => throw new InvalidOperationException(scanPending), token);
+                return;
+            }
+            // 上报完成后同步拆垛检验任务的已拆/已扫统计。
+            await RefreshDestackInspectionCountsAsync(task);
+
+            // 拣选回库不再向 WMS 发送回库信息：扫码上报确认完成后直接结单，不等 WMS 回库回执。
+            if (task.businesstype == 2)
+            {
+                await FixReturnBoxCountAsync(task);
+                await AdvanceTaskAsync(task, () =>
+                {
+                    task.flowstep = 100;
+                    task.status = 8;
+                    return Task.CompletedTask;
+                }, token);
+                return;
+            }
+
             try
             {
                 string[]? pallets = task.businesstype == 3 ? await StackPalletsAsync(task) : null;
@@ -351,18 +398,128 @@ namespace Service.Tasks
             }
         }
 
+        /// <summary>
+        /// 零拆托盘离位/回库前核对：WMS outbound/reports 回执必须累计确认数量等于本轮计划拆垛箱数，
+        /// 且剩余数量为 0。返回等待原因；null 表示已满足或本流程不需要逐箱上报。
+        /// <para>当最新确认的扫码记录是重复箱码时，scanrecord 不更新 WMS 回执，此时需回退查 destackquantity 台账。</para>
+        /// </summary>
+        protected async Task<string?> PendingDestackScanReportAsync(TaskInfo task)
+        {
+            if (task.wholepallet != 2) return null;
+            TaskInfo? inspection = await Db.Queryable<TaskInfo>()
+                .Where(x => x.palletno == task.palletno && x.stationno == task.stationno
+                    && x.businesstype == PlcTaskBusiness.DestackInspection)
+                .OrderBy(x => x.id, OrderByType.Desc).FirstAsync();
+            if (inspection == null || !inspection.wmsscanrequired || inspection.destackboxcount <= 0)
+                return null;
+            int plan = inspection.destackboxcount;
+            // 1) 优先从扫码记录中找最新回执：重复箱码不更新 scanrecord 回执，此分支可能停在上一个累计值。
+            ScanRecord? last = await Db.Queryable<ScanRecord>()
+                .Where(x => x.palletno == task.palletno && x.receivedat >= inspection.createtime
+                    && (x.processstatus == "发送成功" || x.processstatus == "补发成功")
+                    && x.wmsconfirmedquantity != null)
+                .OrderBy(x => x.wmsconfirmedquantity, OrderByType.Desc)
+                .OrderBy(x => x.id, OrderByType.Desc)
+                .FirstAsync();
+            int scanConfirmed = last?.wmsconfirmedquantity ?? 0;
+            int? scanRemaining = last?.wmsremainingquantity;
+
+            // 2) 回退查 destackquantity 台账：台账按逐箱上报结果累计，最后一箱若是重复箱码也会把 WMS 回执写入台账，
+            //    汇总口径更全，scanrecord 拿不到 16/0 时期待台账给出最终值。
+            DestackQuantityRecord? ledger = await Db.Queryable<DestackQuantityRecord>()
+                .Where(x => x.palletno == task.palletno && x.stationno == task.stationno)
+                .OrderBy(x => x.id, OrderByType.Desc).FirstAsync();
+            int ledgerConfirmed = ledger?.wmsconfirmedquantity ?? 0;
+            int ledgerRemaining = ledger?.wmsremainingquantity ?? -1;
+
+            bool scanOk = last != null && scanConfirmed == plan && scanRemaining == 0;
+            bool ledgerOk = ledger != null && ledger.wmsreportsuccess == 1
+                && ledgerConfirmed == plan && ledgerRemaining == 0;
+            if (scanOk || ledgerOk) return null;
+
+            // 汇报时优先展示汇总台账值（更大、更新），方便现场直接看出真实进度。
+            int reportConfirmed = Math.Max(scanConfirmed, ledgerConfirmed);
+            int reportRemaining = ledgerRemaining >= 0 ? ledgerRemaining : (scanRemaining ?? -1);
+            return "等待WMS确认零拆扫码上报（计划" + plan + "箱，已确认" + reportConfirmed + "/" + plan
+                + "，剩余" + (reportRemaining >= 0 ? reportRemaining.ToString() : "未知")
+                + "），确认完成前RGV不能接走托盘";
+        }
+
         private async Task<Exception?> NotifyWmsAsync(TaskInfo task, string[]? pallets, CancellationToken token)
         {
             try
             {
-                if (pallets != null) await Wms.NotifyStackInboundAsync(task, pallets, token);
-                else if (task.wholepallet == 2 && task.boxcount > 0) await Wms.NotifyReturnAsync(task, token);
+                // 空盘组入库已在 RGV 接货扫码后上报 WMS；这里只在缺少回执时补报，避免重复。
+                if (pallets != null)
+                {
+                    if (task.wmsinboundtaskid <= 0) await Wms.NotifyStackInboundAsync(task, pallets, token);
+                }
                 return null;
             }
             catch (Exception error)
             {
                 return error;
             }
+        }
+
+        /// <summary>零拆回库前同步拆垛检验任务的已拆/已扫数量，避免任务页停留在提前闭单时的旧值。</summary>
+        protected async Task RefreshDestackInspectionCountsAsync(TaskInfo task)
+        {
+            TaskInfo? inspection = await Db.Queryable<TaskInfo>()
+                .Where(x => x.palletno == task.palletno && x.stationno == task.stationno
+                    && x.businesstype == PlcTaskBusiness.DestackInspection)
+                .OrderBy(x => x.id, OrderByType.Desc).FirstAsync();
+            if (inspection == null) return;
+            int scans = await Db.Queryable<ScanRecord>()
+                .Where(x => x.palletno == task.palletno && x.receivedat >= inspection.createtime)
+                .CountAsync();
+            // 已拆数量以台账里的 PLC 已拆垛数量为准：扫码回执只有部分记录带累计确认数，
+            // 取最大值会拿到很早的小值（例如 6），导致任务页显示错误。
+            DestackQuantityRecord? ledger = await DestackQuantityStore.GetAsync(Db, task.palletno);
+            int destacked;
+            if (ledger != null && ledger.plcdestackedquantity > 0)
+            {
+                destacked = ledger.plcdestackedquantity;
+            }
+            else
+            {
+                ScanRecord? receipt = await Db.Queryable<ScanRecord>()
+                    .Where(x => x.palletno == task.palletno && x.receivedat >= inspection.createtime
+                        && (x.processstatus == "发送成功" || x.processstatus == "补发成功")
+                        && x.wmsconfirmedquantity != null)
+                    .OrderBy(x => x.wmsconfirmedquantity, OrderByType.Desc)
+                    .OrderBy(x => x.id, OrderByType.Desc)
+                    .FirstAsync();
+                destacked = receipt?.wmsconfirmedquantity ?? inspection.actualdestackcount;
+            }
+            if (inspection.visionscancount == scans && inspection.actualdestackcount == destacked) return;
+            await Db.Updateable<TaskInfo>()
+                .SetColumns(x => x.visionscancount == scans)
+                .SetColumns(x => x.actualdestackcount == destacked)
+                .Where(x => x.id == inspection.id).ExecuteCommandAsync();
+            _logs.WritePlc(LogRiskLevel.Medium, "PLC/" + PlcCode, "拆垛统计",
+                $"托盘 {task.palletno} 拆垛检验统计更新：已拆={destacked}，已扫={scans}",
+                target: task.palletno);
+        }
+
+        /// <summary>零拆回库前按「整托箱数 − 本轮拆垛箱数」校正托盘余箱数，避免回库申请带整托数量。</summary>
+        private async Task FixReturnBoxCountAsync(TaskInfo task)
+        {
+            TaskInfo? inspection = await Db.Queryable<TaskInfo>()
+                .Where(x => x.palletno == task.palletno && x.stationno == task.stationno
+                    && x.businesstype == PlcTaskBusiness.DestackInspection)
+                .OrderBy(x => x.id, OrderByType.Desc).FirstAsync();
+            if (inspection == null || inspection.boxcount <= 0 || inspection.destackboxcount <= 0) return;
+            int remaining = inspection.boxcount - inspection.destackboxcount;
+            if (remaining < 0 || remaining == task.boxcount) return;
+            int old = task.boxcount;
+            task.boxcount = remaining;
+            await Db.Updateable<TaskInfo>()
+                .SetColumns(x => x.boxcount == remaining)
+                .Where(x => x.id == task.id).ExecuteCommandAsync();
+            _logs.WritePlc(LogRiskLevel.Medium, "PLC/" + PlcCode, "回库申请",
+                $"托盘 {task.palletno} 回库数量校正：整托{inspection.boxcount}箱 − 本轮拆垛{inspection.destackboxcount}箱 = {remaining}箱（原记录 {old}）",
+                target: task.palletno);
         }
 
         /// <summary>同一辆车只承接一个已发布或下发结果待确认的任务。</summary>
@@ -389,6 +546,8 @@ namespace Service.Tasks
             }
             RgvDispatchRequest request = new RgvDispatchRequest();
             request.TaskNo = checked((int)task.id);
+            // 车辆回显任务号异常时，按 DB22 托盘码兜底认定同一任务。
+            request.PalletNo = task.palletno;
             // 一次只下发一个阶段：接货只填接货地，送货只填送货地。
             if (delivery) request.DeliverStation = destination;
             else request.ReceiveStation = task.pickupstation;
@@ -411,6 +570,7 @@ namespace Service.Tasks
                 task.pendingnextstep = 0;
                 task.status = 2;
                 task.lasterror = "";
+                await SetPlcTaskDispatchFlagAsync(task, token);
             }
             else
             {
@@ -424,6 +584,13 @@ namespace Service.Tasks
                 }
             }
         }
+
+        /// <summary>
+        /// RGV 任务下发成功后，把 PLC 中对应的任务申请标志位置1。
+        /// 默认不写，拆垛业务按任务类型覆盖。
+        /// </summary>
+        protected virtual Task SetPlcTaskDispatchFlagAsync(TaskInfo task, CancellationToken token)
+            => Task.CompletedTask;
 
         /// <summary>只响应当前任务的 DB22.DBB14 申请。同一次置 1 最多重发一次。</summary>
         protected async Task<bool> HandleRgvResendAsync(TaskInfo task, bool waitingPickup, bool waitingDelivery, CancellationToken token)
@@ -459,7 +626,7 @@ namespace Service.Tasks
             if (task.plcdata == null) throw new InvalidOperationException("任务缺少拆垛业务字节");
             await writer.VerifyPayloadAsync(task.plcdata, token);
             await MarkSendingAsync(task, nextStep);
-            await writer.PublishAsync(token);
+            await writer.PublishAsync(task.palletno, token);
             task.flowstep = nextStep;
             task.pendingnextstep = 0;
             task.status = 2;
@@ -488,14 +655,20 @@ namespace Service.Tasks
             task.updatetime = DateTime.Now;
             if (task.businesstype != 3 || task.inboundtime == null)
             {
-                await Db.Updateable(task).ExecuteCommandAsync();
+                // 强制结束已把任务置为完成；在途的旧对象不得把状态覆盖回去继续推进。
+                await Db.Updateable(task).Where(x => x.id == task.id && x.status != 8).ExecuteCommandAsync();
                 return;
             }
             // 实际入库时间和整组托盘记录同一事务更新；DB失败时下轮只补存，不重复送货。
             Db.Ado.BeginTran();
             try
             {
-                await Db.Updateable(task).ExecuteCommandAsync();
+                int updated = await Db.Updateable(task).Where(x => x.id == task.id && x.status != 8).ExecuteCommandAsync();
+                if (updated == 0)
+                {
+                    Db.Ado.CommitTran();
+                    return;
+                }
                 DateTime time = task.inboundtime.Value;
                 await Db.Updateable<TaskPalletRecord>().SetColumns(x => x.InboundTime == time)
                     .Where(x => x.TaskId == task.id && x.PalletNo != "").ExecuteCommandAsync();

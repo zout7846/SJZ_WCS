@@ -13,11 +13,13 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider, Service.Logging.CustomLoggerProvider>();
 
-/// 控制器 + OpenAPI 文档
-builder.Services.AddControllers();
+/// 控制器 + OpenAPI 文档。接口直接输出中文，不转成 \uXXXX 转义。
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+        options.JsonSerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping);
 builder.Services.AddOpenApi();
 builder.Services.AddHttpClient("GuolongWms", client =>
-    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Wms:TimeoutSeconds", 5), 1, 60)));
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Wms:TimeoutSeconds", 10), 1, 60)));
 
 /// 跨域：前端 dist 独立部署（如 5173 / 其他机器）时允许跨域调用。
 /// 默认允许全部来源；如要收紧，在 appsettings 里配置 Cors:AllowedOrigins: ["http://ip:port"]。
@@ -63,6 +65,9 @@ app.UseMiddleware<ApiLogMiddleware>();
 
 // 日志服务（单例）。启动阶段的日志也走它，直接写入 SysLog 表。
 ILogService logService = app.Services.GetRequiredService<ILogService>();
+
+// 拆垛数量台账数量变更日志出口（静态服务），用于追溯数量被哪一步抬高。
+Service.Tasks.DestackQuantityStore.Logger = logService;
 
 /// 初始化数据库；设备配置从数据库读取，初始化失败时不能启动设备服务。
 try

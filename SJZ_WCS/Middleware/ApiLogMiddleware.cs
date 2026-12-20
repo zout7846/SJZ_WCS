@@ -43,13 +43,14 @@ namespace SJZ_WCS.Middleware
         private readonly bool _enabled;
         private readonly int _maxBodyLength;
         private readonly string[] _skipPaths;
+        private readonly bool _logSuccessfulReads;
 
         /// <summary>
         /// 构造中间件（由 UseMiddleware&lt;ApiLogMiddleware&gt;() 通过 DI 创建）。
         /// </summary>
         /// <param name="next">下一个中间件</param>
         /// <param name="logService">日志服务</param>
-        /// <param name="configuration">配置：LogSettings:Enabled / MaxBodyLength / SkipPaths</param>
+        /// <param name="configuration">配置：LogSettings:Enabled / MaxBodyLength / SkipPaths / LogSuccessfulReads</param>
         public ApiLogMiddleware(RequestDelegate next, ILogService logService,
             IConfiguration configuration)
         {
@@ -58,6 +59,9 @@ namespace SJZ_WCS.Middleware
             _enabled = configuration.GetValue("LogSettings:Enabled", true);
             _maxBodyLength = Math.Max(0, configuration.GetValue("LogSettings:MaxBodyLength", 2000));
             _skipPaths = configuration.GetSection("LogSettings:SkipPaths").Get<string[]>() ?? DefaultSkipPaths;
+            // 前端轮询（GET）成功时默认不写日志：调试期把页面刷新提到 1 秒后，
+            // 每秒一次的读接口会把 syslog 刷满并拖慢 MySQL。写操作和失败请求照常记录。
+            _logSuccessfulReads = configuration.GetValue("LogSettings:LogSuccessfulReads", false);
         }
 
         /// <summary>
@@ -209,6 +213,12 @@ namespace SJZ_WCS.Middleware
             }
 
             bool success = caught == null && statusCode < 400;
+
+            // 轮询用的成功读请求不落库：写操作、失败请求和扫码报文仍然完整记录。
+            if (!isWrite && success && !isScanReport && !_logSuccessfulReads)
+            {
+                return;
+            }
 
             LogRiskLevel riskLevel;
             if (caught != null || statusCode >= 500)

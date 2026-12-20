@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using Interface.Logs;
 using Interface.PLC;
+using Model.Logs;
 using Model.PLC;
 using Model.Tasks;
 using Service.Protocol;
@@ -45,6 +48,15 @@ namespace Service.Tasks
             await WriteAsync(config.ReadDbNumber, ReadOffset + 14, new byte[] { 0, 0 }, token);
         }
 
+        /// <summary>RGV 任务下发成功后，把本侧 DB600 申请任务标志位（+14 Int）置1。</summary>
+        public async Task SetRequestFlagAsync(CancellationToken token)
+        {
+            PlcConfig config = RequireConfig();
+            byte[] value = new byte[2];
+            S7Codec.WriteInt16(value, 0, 1);
+            await WriteAsync(config.ReadDbNumber, ReadOffset + 14, value, token);
+        }
+
         /// <summary>
         /// 编码一侧产品业务区（不含产品箱码和收到标志）：Int 大端 2 字节、String[10] 含 2 字节头，总长 46。
         /// 箱码/监管码/三期三个开关先取工位设置；监管码在 StoreProduct 中按 WMS 扫码要求覆盖（国内需扫、国外关闭）。
@@ -52,8 +64,7 @@ namespace Service.Tasks
         public static byte[] BuildPayload(WmsPalletResponse p, DestackerStationSetting setting)
         {
             if (p.ProductType == null || p.PalletBoxCount == null || p.WholePallet == null || p.DestackBoxCount == null
-                || p.CartonLength == null || p.CartonWidth == null || p.CartonHeight == null
-                || p.GrabOffsetX == null || p.GrabOffsetY == null || p.GrabOffsetZ == null)
+                || p.CartonLength == null || p.CartonWidth == null || p.CartonHeight == null)
             {
                 throw new InvalidOperationException("WMS托盘信息缺少拆垛必需字段");
             }
@@ -80,9 +91,10 @@ namespace Service.Tasks
             S7Codec.WriteInt16(data, 20, p.CartonLength.Value); // 纸箱长
             S7Codec.WriteInt16(data, 22, p.CartonWidth.Value); // 纸箱宽
             S7Codec.WriteInt16(data, 24, p.CartonHeight.Value); // 纸箱高
-            S7Codec.WriteInt16(data, 26, p.GrabOffsetX.Value); // X轴抓取偏移
-            S7Codec.WriteInt16(data, 28, p.GrabOffsetY.Value); // Y轴抓取偏移
-            S7Codec.WriteInt16(data, 30, p.GrabOffsetZ.Value); // Z轴抓取偏移
+            // 抓取偏移量暂未标定，默认给 PLC 发 0。
+            S7Codec.WriteInt16(data, 26, 0); // X轴抓取偏移
+            S7Codec.WriteInt16(data, 28, 0); // Y轴抓取偏移
+            S7Codec.WriteInt16(data, 30, 0); // Z轴抓取偏移
             S7Codec.WriteInt16(data, 32, p.Reserved1); // 备用1
             S7Codec.WriteInt16(data, 34, p.Reserved2); // 备用2
             S7Codec.WriteInt16(data, 36, p.Reserved3); // 备用3
@@ -124,14 +136,16 @@ namespace Service.Tasks
     public sealed class DestackerProductRequestIo
     {
         private readonly IPlcService _plc;
+        private readonly ILogService _logs;
         private readonly string _plcCode;
         private readonly int _offset;
 
-        public DestackerProductRequestIo(IPlcService plc, string plcCode, int offset)
+        public DestackerProductRequestIo(IPlcService plc, string plcCode, int offset, ILogService logs)
         {
             _plc = plc;
             _plcCode = plcCode;
             _offset = offset;
+            _logs = logs;
         }
 
         /// <summary>只读取本侧产品申请14字节：托盘String[10]在+0，申请Int在+12。</summary>
@@ -160,11 +174,16 @@ namespace Service.Tasks
         {
             DestackerProductRequest request = await ReadProductRequestAsync(token);
             if (request.RequestFlag == 0) return;
-            if (request.RequestFlag != 1 || request.PalletNo != palletNo)
+            // 托盘号已被 PLC 清空时仍允许清除滞留申请；仅当申请已切换到其他托盘时才拒绝。
+            if (!string.IsNullOrWhiteSpace(request.PalletNo) && request.PalletNo != palletNo)
                 throw new InvalidOperationException("产品信息申请已变化，禁止清除其他托盘申请");
             PlcConfig config = _plc.GetConfig(_plcCode) ?? throw new InvalidOperationException("未配置PLC：" + _plcCode);
             PlcWriteResult write = await _plc.WriteDbAsync(_plcCode, config.ReadDbNumber, _offset + 12, new byte[] { 0, 0 }, token);
             if (!write.Success) throw new IOException("清除产品信息申请失败：" + write.ErrorMessage);
+            _logs.WritePlc(LogRiskLevel.Low, "PLC/" + _plcCode, "产品申请",
+                $"清产品信息申请标志=0，托盘号={palletNo}",
+                detail: $"DB{config.ReadDbNumber} 偏移{_offset + 12}：申请标志 1→0；托盘号='{palletNo}'（ASCII）",
+                target: palletNo);
         }
 
     }
@@ -173,13 +192,16 @@ namespace Service.Tasks
     public sealed class DestackerProductWriter
     {
         private readonly IPlcService _plc;
+        private readonly ILogService _logs;
         private readonly string PlcCode;
         private readonly int WriteOffset;
         private readonly int _payloadLength;
 
-        public DestackerProductWriter(IPlcService plc, string plcCode, int writeOffset, int payloadLength)
+        public DestackerProductWriter(IPlcService plc, string plcCode, int writeOffset, int payloadLength,
+            ILogService logs)
         {
             _plc = plc;
+            _logs = logs;
             PlcCode = plcCode;
             WriteOffset = writeOffset;
             _payloadLength = payloadLength;
@@ -196,6 +218,11 @@ namespace Service.Tasks
             }
             await WriteAsync(config.WriteDbNumber, WriteOffset, payload, token);
             await VerifyPayloadAsync(payload, token);
+            string payloadPalletNo = payload.Length >= 58 ? S7Codec.ReadString(payload, 20, 10) : "";
+            _logs.WritePlc(LogRiskLevel.Low, "PLC/" + PlcCode, "产品信息",
+                $"写入产品信息并读回一致（DB{config.WriteDbNumber} 偏移{WriteOffset}）",
+                detail: DescribePayload(payload),
+                target: string.IsNullOrWhiteSpace(payloadPalletNo) ? PlcCode : payloadPalletNo);
         }
 
         /// <summary>Step8写后、Step9提交前都核对同一份数据，防止重连后把被改写的数据提交给PLC。</summary>
@@ -210,17 +237,87 @@ namespace Service.Tasks
             }
         }
 
-        /// <summary>Step9最后单独写本侧收到标志 Int=1；PLC收到后自行清0。</summary>
-        public async Task PublishAsync(CancellationToken token)
+        /// <summary>各标志位上次写入时间：同一标志位 2 秒内只允许写一次。</summary>
+        private static readonly ConcurrentDictionary<string, DateTime> LastFlagWrites = new();
+        private const int FlagDedupMilliseconds = 2000;
+
+        /// <summary>Step9最后单独写本侧收到标志 Int=1；PLC收到后自行清0。同一标志位2秒内只写一次。</summary>
+        public async Task PublishAsync(string? palletNo, CancellationToken token)
         {
             PlcConfig config = RequireConfig();
-            await WriteAsync(config.WriteDbNumber, WriteOffset + _payloadLength, new byte[] { 0, 1 }, token);
+            int flagOffset = WriteOffset + _payloadLength;
+            string flagKey = PlcCode + ":" + config.WriteDbNumber + ":" + flagOffset;
+            DateTime now = DateTime.UtcNow;
+            if (LastFlagWrites.TryGetValue(flagKey, out DateTime last)
+                && (now - last).TotalMilliseconds < FlagDedupMilliseconds)
+            {
+                _logs.WritePlc(LogRiskLevel.Low, "PLC/" + PlcCode, "产品信息",
+                    $"2秒内重复置收到标志，已跳过（DB{config.WriteDbNumber} 偏移{flagOffset}"
+                    + (string.IsNullOrWhiteSpace(palletNo) ? "" : "，托盘 " + palletNo) + "）",
+                    detail: $"DB{config.WriteDbNumber}：收到标志（Int）=1；距上次写入 "
+                        + (now - last).TotalMilliseconds.ToString("0") + "ms，未重复下发",
+                    target: string.IsNullOrWhiteSpace(palletNo) ? PlcCode : palletNo);
+                return;
+            }
+
+            await WriteAsync(config.WriteDbNumber, flagOffset, new byte[] { 0, 1 }, token);
+            LastFlagWrites[flagKey] = now;
+            _logs.WritePlc(LogRiskLevel.Low, "PLC/" + PlcCode, "产品信息",
+                $"置收到标志=1（DB{config.WriteDbNumber} 偏移{flagOffset}"
+                + (string.IsNullOrWhiteSpace(palletNo) ? "" : "，托盘 " + palletNo) + "）",
+                detail: $"DB{config.WriteDbNumber}：收到标志（Int）=1；产品区起始={WriteOffset}；长度={_payloadLength}",
+                target: string.IsNullOrWhiteSpace(palletNo) ? PlcCode : palletNo);
+        }
+
+        /// <summary>清除滞留的收到标志（仅在产品区托盘已无未完成任务时调用），并解除置标志去重，允许重新回复。</summary>
+        public async Task ClearReceiptAsync(CancellationToken token)
+        {
+            PlcConfig config = RequireConfig();
+            int flagOffset = WriteOffset + _payloadLength;
+            await WriteAsync(config.WriteDbNumber, flagOffset, new byte[] { 0, 0 }, token);
+            LastFlagWrites.TryRemove(PlcCode + ":" + config.WriteDbNumber + ":" + flagOffset, out _);
+        }
+
+        /// <summary>把 58 字节产品区按字段渲染成可读文本，写入日志明细。</summary>
+        private static string DescribePayload(byte[] payload)
+        {
+            if (payload.Length < 58) return "HEX=" + Convert.ToHexString(payload);
+            string boxCode = S7Codec.ReadString(payload, 0, 10);
+            string palletNo = S7Codec.ReadString(payload, 20, 10);
+            return "产品箱码='" + boxCode + "'（ASCII）；产品信息=" + S7Codec.ReadInt16(payload, 12)
+                + "；托盘箱数=" + S7Codec.ReadInt16(payload, 14)
+                + "；整拆模式=" + S7Codec.ReadInt16(payload, 16) + "（1整拆/2零拆）"
+                + "；拆垛箱数=" + S7Codec.ReadInt16(payload, 18)
+                + "；托盘号='" + palletNo + "'（ASCII）"
+                + "；纸箱尺寸=" + S7Codec.ReadInt16(payload, 32) + "x" + S7Codec.ReadInt16(payload, 34)
+                + "x" + S7Codec.ReadInt16(payload, 36)
+                + "；扫箱码=" + S7Codec.ReadInt16(payload, 52)
+                + "；扫监管码=" + S7Codec.ReadInt16(payload, 54)
+                + "；扫三期=" + S7Codec.ReadInt16(payload, 56);
         }
 
         public async Task<short> ReadReceiptAsync(CancellationToken token)
         {
             PlcConfig config = RequireConfig();
             PlcReadResult read = await _plc.ReadDbAsync(PlcCode, config.WriteDbNumber, WriteOffset + _payloadLength, 2, token, false);
+            RequireRead(read, 2);
+            return S7Codec.ReadInt16(read.Data, 0);
+        }
+
+        /// <summary>读取 PLC 产品区当前写入的托盘号，用于确认产品信息已由 PLC 产品申请任务回复。</summary>
+        public async Task<string> ReadPalletNoAsync(CancellationToken token)
+        {
+            PlcConfig config = RequireConfig();
+            PlcReadResult read = await _plc.ReadDbAsync(PlcCode, config.WriteDbNumber, WriteOffset + 20, 12, token, false);
+            RequireRead(read, 12);
+            return S7Codec.ReadString(read.Data, 0, 10);
+        }
+
+        /// <summary>读取 PLC 产品区当前托盘的整托箱数（产品区 +14，Int16）。</summary>
+        public async Task<short> ReadBoxCountAsync(CancellationToken token)
+        {
+            PlcConfig config = RequireConfig();
+            PlcReadResult read = await _plc.ReadDbAsync(PlcCode, config.WriteDbNumber, WriteOffset + 14, 2, token, false);
             RequireRead(read, 2);
             return S7Codec.ReadInt16(read.Data, 0);
         }

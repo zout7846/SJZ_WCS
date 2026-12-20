@@ -8,7 +8,8 @@ namespace Service.Protocol;
 public static class RgvCodec
 {
     public const int StatusLength = 17;
-    public const int CommandLength = 17;
+    // 2026-12-14 确认版：DB21 偏移 16 为避让任务 DINT，占 16～19 共 4 字节。
+    public const int CommandLength = 20;
     public const int FeedbackLength = 15;
     internal const int CommandResponseOffset = 0;
     internal const int CommandTaskOffset = 4;
@@ -46,10 +47,11 @@ public static class RgvCodec
         ReadOnlySpan<byte> pallet = data.AsSpan(4, length);
         foreach (byte value in pallet)
             if (value is < 32 or > 126) throw new InvalidDataException("RGV PLC DB22 托盘号含非法字符");
-        return new RgvFeedbackData(data[0], data[1], Encoding.ASCII.GetString(pallet).Trim(), resend);
+        return new RgvFeedbackData(data[0], data[1],
+            S7Codec.NormalizePalletNo(Encoding.ASCII.GetString(pallet).Trim()), resend);
     }
 
-    /// <summary>DB21：偏移 0/2 为响应和预留 INT，任务号/接货/送货在 4/8/12，避让在 16。</summary>
+    /// <summary>DB21：偏移 0/2 为响应和预留 INT，任务号/接货/送货在 4/8/12，避让任务 DINT 在 16。</summary>
     public static RgvCommandData DecodeCommand(byte[] data)
     {
         RequireLength(data, CommandLength);
@@ -60,7 +62,7 @@ public static class RgvCodec
             BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(CommandTaskOffset, 4)),
             BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(ReceiveStationOffset, 4)),
             BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(DeliverStationOffset, 4)),
-            data[SafePositionOffset]);
+            BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(SafePositionOffset, 4)));
     }
 
     /// <summary>短报文不能补零继续解析，否则可能把断线误判为空闲。</summary>

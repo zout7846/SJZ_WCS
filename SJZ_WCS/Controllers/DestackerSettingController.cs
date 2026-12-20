@@ -74,6 +74,25 @@ namespace SJZ_WCS.Controllers
             return Ok(new { success = true });
         }
 
+        /// <summary>按托盘号首位刷新任务表托盘类型：3/7 开头为田字(2)，其余为川字(1)。</summary>
+        [HttpPost("business/pallettypes/refresh")]
+        public async Task<ActionResult> RefreshPalletTypes()
+        {
+            List<TaskInfo> tasks = await _db.Queryable<TaskInfo>()
+                .Where(x => x.palletno != "").ToListAsync();
+            int updated = 0;
+            foreach (TaskInfo task in tasks)
+            {
+                int type = (int)TaskGroupHelper.GetPalletType(task.palletno);
+                if (type == task.pallettype) continue;
+                await _db.Updateable<TaskInfo>()
+                    .SetColumns(x => x.pallettype == type)
+                    .Where(x => x.id == task.id).ExecuteCommandAsync();
+                updated++;
+            }
+            return Ok(new { success = true, updated });
+        }
+
         [HttpGet("business/stackers")]
         public async Task<ActionResult> GetStackers()
         {

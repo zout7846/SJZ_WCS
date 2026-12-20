@@ -1,5 +1,6 @@
 ﻿using Model.Protocol;
 using Service.PLC;
+using System.Text.Json.Nodes;
 
 namespace Service.Protocol
 {
@@ -19,12 +20,16 @@ namespace Service.Protocol
             model.Heartbeat = S7Codec.ReadBool(data, 0, 0);
             model.Outbound0 = ParseDestackerOutboundPutInfo(data, 2); // 出库顶升位申请[0]
             model.Outbound1 = ParseDestackerOutboundPutInfo(data, 34); // 出库顶升位申请[1]
-            model.UnstackDone0 = ParseDestackerUnstackDonePutInfo(data, 66); // 拆垛完成托盘出申请[0]
-            model.UnstackDone1 = ParseDestackerUnstackDonePutInfo(data, 112); // 拆垛完成托盘出申请[1]
-            model.Stack0 = ParseDestackerStackPutInfo(data, 158); // 垒盘空托盘入库申请[0]
-            model.Stack1 = ParseDestackerStackPutInfo(data, 344); // 垒盘空托盘入库申请[1]
-            model.ProductRequest0 = ParseDestackerProductRequestInfo(data, 530); // 拆垛位产品信息申请[0]
-            model.ProductRequest1 = ParseDestackerProductRequestInfo(data, 558); // 拆垛位产品信息申请[1]
+            model.ProductRequest0 = ParseDestackerProductRequestInfo(data, 66); // 拆垛位产品信息申请[0]
+            model.ProductRequest1 = ParseDestackerProductRequestInfo(data, 94); // 拆垛位产品信息申请[1]
+            model.UnstackRequest0 = ParseDestackerProductRequestInfo(data, 122); // 拆垛完成申请[0]
+            model.UnstackRequest1 = ParseDestackerProductRequestInfo(data, 150); // 拆垛完成申请[1]
+            model.UnstackDone0 = ParseDestackerUnstackDonePutInfo(data, 178); // 拆垛完成托盘出申请[0]
+            model.PickStationIdle0 = S7Codec.ReadBool(data, 222, 0); // 拣选口空闲状态（6101）
+            model.UnstackDone1 = ParseDestackerUnstackDonePutInfo(data, 224); // 拆垛完成托盘出申请[1]
+            model.PickStationIdle1 = S7Codec.ReadBool(data, 268, 0); // 拣选口空闲状态（6201）
+            model.Stack0 = ParseDestackerStackPutInfo(data, 270); // 垒盘空托盘入库申请[0]
+            model.Stack1 = ParseDestackerStackPutInfo(data, 456); // 垒盘空托盘入库申请[1]
             // 离线解析默认按 PLC1 的 61xx/62xx 编号。设备采集传实际设备号，DB 字节偏移不变。
             int stationDelta = (deviceNo - 1) * 200;
             foreach (SignalDef point in PlcSignalDefinitions.StationPalletPoints)
@@ -35,10 +40,15 @@ namespace Service.Protocol
                 // 空串和格式错误都显示为空，避免把上次残留的字节显示为当前托盘号。
                 if (data[offset] == 10 && data[offset + 1] <= 10)
                 {
-                    palletNo = S7Codec.ReadString(data, offset, 10);
+                    palletNo = S7Codec.ReadPalletString(data, offset, 10);
                 }
                 model.StationPalletNos.Add(point.StationNo + stationDelta, palletNo);
             }
+            // 786～793：安全门1/2 的状态和状态标志位（20261215 版点位）。
+            model.SafetyDoor1Status = S7Codec.ReadInt16(data, 786);
+            model.SafetyDoor1Flag = S7Codec.ReadInt16(data, 788);
+            model.SafetyDoor2Status = S7Codec.ReadInt16(data, 790);
+            model.SafetyDoor2Flag = S7Codec.ReadInt16(data, 792);
             return model;
         }
 
@@ -49,18 +59,26 @@ namespace Service.Protocol
             S7Codec.WriteBool(data, 0, 0, model.Heartbeat);
             WriteDestackerOutboundPutInfo(data, 2, model.Outbound0);
             WriteDestackerOutboundPutInfo(data, 34, model.Outbound1);
-            WriteDestackerUnstackDonePutInfo(data, 66, model.UnstackDone0);
-            WriteDestackerUnstackDonePutInfo(data, 112, model.UnstackDone1);
-            WriteDestackerStackPutInfo(data, 158, model.Stack0);
-            WriteDestackerStackPutInfo(data, 344, model.Stack1);
-            WriteDestackerProductRequestInfo(data, 530, model.ProductRequest0);
-            WriteDestackerProductRequestInfo(data, 558, model.ProductRequest1);
+            WriteDestackerProductRequestInfo(data, 66, model.ProductRequest0);
+            WriteDestackerProductRequestInfo(data, 94, model.ProductRequest1);
+            WriteDestackerProductRequestInfo(data, 122, model.UnstackRequest0);
+            WriteDestackerProductRequestInfo(data, 150, model.UnstackRequest1);
+            WriteDestackerUnstackDonePutInfo(data, 178, model.UnstackDone0);
+            S7Codec.WriteBool(data, 222, 0, model.PickStationIdle0);
+            WriteDestackerUnstackDonePutInfo(data, 224, model.UnstackDone1);
+            S7Codec.WriteBool(data, 268, 0, model.PickStationIdle1);
+            WriteDestackerStackPutInfo(data, 270, model.Stack0);
+            WriteDestackerStackPutInfo(data, 456, model.Stack1);
             int stationDelta = (deviceNo - 1) * 200;
             foreach (SignalDef point in PlcSignalDefinitions.StationPalletPoints)
             {
                 model.StationPalletNos.TryGetValue(point.StationNo + stationDelta, out string? palletNo);
                 S7Codec.WriteString(data, point.ByteOffset, palletNo, 10);
             }
+            S7Codec.WriteInt16(data, 786, model.SafetyDoor1Status);
+            S7Codec.WriteInt16(data, 788, model.SafetyDoor1Flag);
+            S7Codec.WriteInt16(data, 790, model.SafetyDoor2Status);
+            S7Codec.WriteInt16(data, 792, model.SafetyDoor2Flag);
             return data;
         }
 
@@ -71,19 +89,31 @@ namespace Service.Protocol
             fields.Add(new DbFieldInfo("Heartbeat", 0, 0, DbFieldKind.Bool, 0));
             AddDestackerOutboundPutInfoLayout(fields, 2, "Outbound0");
             AddDestackerOutboundPutInfoLayout(fields, 34, "Outbound1");
-            AddDestackerUnstackDonePutInfoLayout(fields, 66, "UnstackDone0");
-            AddDestackerUnstackDonePutInfoLayout(fields, 112, "UnstackDone1");
-            AddDestackerStackPutInfoLayout(fields, 158, "Stack0");
-            AddDestackerStackPutInfoLayout(fields, 344, "Stack1");
-            AddDestackerProductRequestInfoLayout(fields, 530, "ProductRequest0");
-            AddDestackerProductRequestInfoLayout(fields, 558, "ProductRequest1");
+            AddDestackerProductRequestInfoLayout(fields, 66, "ProductRequest0");
+            AddDestackerProductRequestInfoLayout(fields, 94, "ProductRequest1");
+            AddDestackerProductRequestInfoLayout(fields, 122, "UnstackRequest0");
+            AddDestackerProductRequestInfoLayout(fields, 150, "UnstackRequest1");
+            AddDestackerUnstackDonePutInfoLayout(fields, 178, "UnstackDone0");
+            fields.Add(new DbFieldInfo("PickStationIdle0", 222, 0, DbFieldKind.Bool, 0));
+            AddDestackerUnstackDonePutInfoLayout(fields, 224, "UnstackDone1");
+            fields.Add(new DbFieldInfo("PickStationIdle1", 268, 0, DbFieldKind.Bool, 0));
+            AddDestackerStackPutInfoLayout(fields, 270, "Stack0");
+            AddDestackerStackPutInfoLayout(fields, 456, "Stack1");
             foreach (SignalDef point in PlcSignalDefinitions.StationPalletPoints)
             {
                 fields.Add(new DbFieldInfo("StationPalletNos." + point.StationNo,
                     point.ByteOffset, null, DbFieldKind.S7String, 10));
             }
+            fields.Add(new DbFieldInfo("SafetyDoor1Status", 786, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo("SafetyDoor1Flag", 788, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo("SafetyDoor2Status", 790, null, DbFieldKind.Int16, 0));
+            fields.Add(new DbFieldInfo("SafetyDoor2Flag", 792, null, DbFieldKind.Int16, 0));
             return fields;
         }
+
+        /// <summary>返回中文属性名的模型副本，供接口直接显示；不参与写入。</summary>
+        public static JsonNode ToChineseModel(DestackerDb600 model)
+            => ChineseFieldNames.ToChinese(System.Text.Json.JsonSerializer.SerializeToNode(model)!);
 
         /// <summary>读取出库顶升位申请。</summary>
         private static DestackerOutboundPutInfo ParseDestackerOutboundPutInfo(byte[] data, int start)
@@ -91,11 +121,11 @@ namespace Service.Protocol
             DestackerOutboundPutInfo info = new DestackerOutboundPutInfo();
             info.LeftIdle = S7Codec.ReadBool(data, start + 0, 0); // 左侧拆垛位空闲
             info.LeftRequestOutToAgv = S7Codec.ReadBool(data, start + 0, 1); // 左侧请求出盘至RGV
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 2, 10); // 左侧出库申请托盘号
+            info.LeftPalletNo = S7Codec.ReadPalletString(data, start + 2, 10); // 左侧出库申请托盘号
             info.LeftRequestFlag = S7Codec.ReadInt16(data, start + 14); // 左侧拆垛位申请任务标志位
             info.RightIdle = S7Codec.ReadBool(data, start + 16, 0); // 右侧拆垛位空闲
             info.RightRequestOutToAgv = S7Codec.ReadBool(data, start + 16, 1); // 右侧请求出盘至RGV
-            info.RightPalletNo = S7Codec.ReadString(data, start + 18, 10); // 右侧出库申请托盘号
+            info.RightPalletNo = S7Codec.ReadPalletString(data, start + 18, 10); // 右侧出库申请托盘号
             info.RightRequestFlag = S7Codec.ReadInt16(data, start + 30); // 右侧拆垛位申请任务标志位
             return info;
         }
@@ -132,15 +162,15 @@ namespace Service.Protocol
             DestackerUnstackDonePutInfo info = new DestackerUnstackDonePutInfo();
             info.LeftRequestOut = S7Codec.ReadBool(data, start + 0, 0); // 左侧拆垛完成托盘请求出
             info.LeftWholePallet = S7Codec.ReadInt16(data, start + 2); // 左侧拆整盘拆零盘
-            info.LeftBoxCount = S7Codec.ReadInt16(data, start + 4); // 左侧托盘剩余箱数
+            info.LeftBoxCount = S7Codec.ReadInt16(data, start + 4); // 左侧已拆数量
             info.LeftPalletType = S7Codec.ReadInt16(data, start + 6); // 左侧托盘类型
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 8, 10); // 左侧托盘号
+            info.LeftPalletNo = S7Codec.ReadPalletString(data, start + 8, 10); // 左侧托盘号
             info.LeftRequestFlag = S7Codec.ReadInt16(data, start + 20); // 左侧拆垛完成申请任务标志位
             info.RightRequestOut = S7Codec.ReadBool(data, start + 22, 0); // 右侧拆垛完成托盘请求出
             info.RightWholePallet = S7Codec.ReadInt16(data, start + 24); // 右侧拆整盘拆零盘
-            info.RightBoxCount = S7Codec.ReadInt16(data, start + 26); // 右侧托盘剩余箱数
+            info.RightBoxCount = S7Codec.ReadInt16(data, start + 26); // 右侧已拆数量
             info.RightPalletType = S7Codec.ReadInt16(data, start + 28); // 右侧托盘类型
-            info.RightPalletNo = S7Codec.ReadString(data, start + 30, 10); // 右侧托盘号
+            info.RightPalletNo = S7Codec.ReadPalletString(data, start + 30, 10); // 右侧托盘号
             info.RightRequestFlag = S7Codec.ReadInt16(data, start + 42); // 右侧拆垛完成申请任务标志位
             return info;
         }
@@ -150,13 +180,13 @@ namespace Service.Protocol
         {
             S7Codec.WriteBool(data, start + 0, 0, info.LeftRequestOut); // 左侧拆垛完成托盘请求出
             S7Codec.WriteInt16(data, start + 2, info.LeftWholePallet); // 左侧拆整盘拆零盘
-            S7Codec.WriteInt16(data, start + 4, info.LeftBoxCount); // 左侧托盘剩余箱数
+            S7Codec.WriteInt16(data, start + 4, info.LeftBoxCount); // 左侧已拆数量
             S7Codec.WriteInt16(data, start + 6, info.LeftPalletType); // 左侧托盘类型
             S7Codec.WriteString(data, start + 8, info.LeftPalletNo, 10); // 左侧托盘号
             S7Codec.WriteInt16(data, start + 20, info.LeftRequestFlag); // 左侧拆垛完成申请任务标志位
             S7Codec.WriteBool(data, start + 22, 0, info.RightRequestOut); // 右侧拆垛完成托盘请求出
             S7Codec.WriteInt16(data, start + 24, info.RightWholePallet); // 右侧拆整盘拆零盘
-            S7Codec.WriteInt16(data, start + 26, info.RightBoxCount); // 右侧托盘剩余箱数
+            S7Codec.WriteInt16(data, start + 26, info.RightBoxCount); // 右侧已拆数量
             S7Codec.WriteInt16(data, start + 28, info.RightPalletType); // 右侧托盘类型
             S7Codec.WriteString(data, start + 30, info.RightPalletNo, 10); // 右侧托盘号
             S7Codec.WriteInt16(data, start + 42, info.RightRequestFlag); // 右侧拆垛完成申请任务标志位
@@ -189,21 +219,21 @@ namespace Service.Protocol
             info.EmptyPalletFullRequestOut = S7Codec.ReadBool(data, start + 0, 3); // 空盘组请求入库
             info.TaskType = data[start + 1]; // 空盘组入库类型 Byte
             info.PalletCount = S7Codec.ReadInt16(data, start + 2); // 托盘数量
-            info.PalletNo1 = S7Codec.ReadString(data, start + 4, 10); // 托盘号1
-            info.PalletNo2 = S7Codec.ReadString(data, start + 16, 10); // 托盘号2
-            info.PalletNo3 = S7Codec.ReadString(data, start + 28, 10); // 托盘号3
-            info.PalletNo4 = S7Codec.ReadString(data, start + 40, 10); // 托盘号4
-            info.PalletNo5 = S7Codec.ReadString(data, start + 52, 10); // 托盘号5
-            info.PalletNo6 = S7Codec.ReadString(data, start + 64, 10); // 托盘号6
-            info.PalletNo7 = S7Codec.ReadString(data, start + 76, 10); // 托盘号7
-            info.PalletNo8 = S7Codec.ReadString(data, start + 88, 10); // 托盘号8
-            info.PalletNo9 = S7Codec.ReadString(data, start + 100, 10); // 托盘号9
-            info.PalletNo10 = S7Codec.ReadString(data, start + 112, 10); // 托盘号10
-            info.PalletNo11 = S7Codec.ReadString(data, start + 124, 10); // 托盘号11
-            info.PalletNo12 = S7Codec.ReadString(data, start + 136, 10); // 托盘号12
-            info.PalletNo13 = S7Codec.ReadString(data, start + 148, 10); // 托盘号13
-            info.PalletNo14 = S7Codec.ReadString(data, start + 160, 10); // 托盘号14
-            info.PalletNo15 = S7Codec.ReadString(data, start + 172, 10); // 托盘号15
+            info.PalletNo1 = S7Codec.ReadPalletString(data, start + 4, 10); // 托盘号1
+            info.PalletNo2 = S7Codec.ReadPalletString(data, start + 16, 10); // 托盘号2
+            info.PalletNo3 = S7Codec.ReadPalletString(data, start + 28, 10); // 托盘号3
+            info.PalletNo4 = S7Codec.ReadPalletString(data, start + 40, 10); // 托盘号4
+            info.PalletNo5 = S7Codec.ReadPalletString(data, start + 52, 10); // 托盘号5
+            info.PalletNo6 = S7Codec.ReadPalletString(data, start + 64, 10); // 托盘号6
+            info.PalletNo7 = S7Codec.ReadPalletString(data, start + 76, 10); // 托盘号7
+            info.PalletNo8 = S7Codec.ReadPalletString(data, start + 88, 10); // 托盘号8
+            info.PalletNo9 = S7Codec.ReadPalletString(data, start + 100, 10); // 托盘号9
+            info.PalletNo10 = S7Codec.ReadPalletString(data, start + 112, 10); // 托盘号10
+            info.PalletNo11 = S7Codec.ReadPalletString(data, start + 124, 10); // 托盘号11
+            info.PalletNo12 = S7Codec.ReadPalletString(data, start + 136, 10); // 托盘号12
+            info.PalletNo13 = S7Codec.ReadPalletString(data, start + 148, 10); // 托盘号13
+            info.PalletNo14 = S7Codec.ReadPalletString(data, start + 160, 10); // 托盘号14
+            info.PalletNo15 = S7Codec.ReadPalletString(data, start + 172, 10); // 托盘号15
             info.RequestFlag = S7Codec.ReadInt16(data, start + 184); // 空盘组请求入库申请标志位
             return info;
         }
@@ -235,7 +265,7 @@ namespace Service.Protocol
             S7Codec.WriteInt16(data, start + 184, info.RequestFlag); // 空盘组请求入库申请标志位
         }
 
-        /// <summary>2026-12-05 空盘区布局，单区186字节，任务类型为 Byte。</summary>
+        /// <summary>2026-12-06 空盘区布局，单区186字节，任务类型为 Byte。</summary>
         private static void AddDestackerStackPutInfoLayout(List<DbFieldInfo> fields, int start, string prefix)
         {
             fields.Add(new DbFieldInfo(prefix + ".EmptyPalletInAllowed", start + 0, 0, DbFieldKind.Bool, 0));
@@ -266,9 +296,9 @@ namespace Service.Protocol
         private static DestackerProductRequestInfo ParseDestackerProductRequestInfo(byte[] data, int start)
         {
             DestackerProductRequestInfo info = new DestackerProductRequestInfo();
-            info.LeftPalletNo = S7Codec.ReadString(data, start + 0, 10); // 左侧托盘号
+            info.LeftPalletNo = S7Codec.ReadPalletString(data, start + 0, 10); // 左侧托盘号
             info.LeftRequestFlag = S7Codec.ReadInt16(data, start + 12); // 左侧拆垛位产品信息申请标志位
-            info.RightPalletNo = S7Codec.ReadString(data, start + 14, 10); // 右侧托盘号
+            info.RightPalletNo = S7Codec.ReadPalletString(data, start + 14, 10); // 右侧托盘号
             info.RightRequestFlag = S7Codec.ReadInt16(data, start + 26); // 右侧拆垛位产品信息申请标志位
             return info;
         }

@@ -15,11 +15,11 @@ namespace Model.Tasks
         // 拆垛工位尾号：拆垛机 1、拆垛机 2（如 6105 / 6106）
         public const int DestackSide2 = 6;
 
-        /// <summary>按托盘条码首位识别类型。3、7 为川字型，其余有效条码为田字型。</summary>
+        /// <summary>按托盘条码首位识别类型。3、7 为田字型，其余有效条码为川字型。</summary>
         public static PalletType GetPalletType(string palletNo)
         {
             if (string.IsNullOrWhiteSpace(palletNo)) return PalletType.Unknown;
-            return palletNo[0] is '3' or '7' ? PalletType.Chuan : PalletType.Tian;
+            return palletNo[0] is '3' or '7' ? PalletType.Tian : PalletType.Chuan;
         }
 
         /// <summary>工位号 → 任务组（按站群号百位段：61/62→组1，63/64→组2，65/66→组3，67→组4）</summary>

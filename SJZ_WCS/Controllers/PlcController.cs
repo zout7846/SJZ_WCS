@@ -255,7 +255,8 @@ namespace SJZ_WCS.Controllers
                 db = dbNumber,
                 length,
                 hex = HexCodec.ToHex(raw),
-                model
+                model,
+                modelCn = PLCDb600Codec.ToChineseModel(model)
             });
         }
 
@@ -264,7 +265,7 @@ namespace SJZ_WCS.Controllers
         /// 请求体为 DB500 模型 JSON，未赋值字段按 0/空串处理。
         /// <para>
         /// 不整块覆盖：按代码点位切片逐点写，bool 只读改写同字节；
-        /// 2026-12-04 起四台 PLC 统一只下发拆垛位和扫码信息，写入范围为 DB500 字节 2～249。
+        /// 2026-12-06 起四台 PLC 统一写拆垛位信息、扫码信息、RGV对比状态和拣选口回复，写入范围为 DB500 字节 2～293。
         /// </para>
         /// </summary>
         [HttpPost("{name}/destacker/db")]

@@ -31,6 +31,17 @@ namespace Model.Dtos
 
         // 内部管理码，也就是箱码；未识别时传字符串 0。
         public string? InternalCode { get; set; }
+
+        // 仅服务内部使用：标记本次为漏扫补录，不参与外部报文反序列化。
+        [JsonIgnore]
+        public bool MissingScan { get; set; }
+    }
+
+    /// <summary>漏扫补录请求：托盘号必填，其余扫码信息按实际箱子填写。</summary>
+    public sealed class MissingScanRequest : ScanReportRequest
+    {
+        /// <summary>补录原因，写入处理说明便于追溯。</summary>
+        public string? Reason { get; set; }
     }
 
     /// <summary>人工补发可指定 WMS 出库任务及原请求流水，直接按监管码回传实绩。</summary>
@@ -106,5 +117,79 @@ namespace Model.Dtos
 
         // 是否重复上报
         public bool Duplicate { get; set; }
+    }
+
+    /// <summary>扫码枪配置查询结果：当前站群模式、活动托盘和扫码进度。</summary>
+    public sealed class ScanGunConfigResult
+    {
+        public bool Success { get; set; }
+
+        public int Code { get; set; }
+
+        public string Message { get; set; } = "";
+
+        public int StationGroup { get; set; }
+
+        /// <summary>本站群当前是否有可补扫的活动托盘。</summary>
+        public bool HasActivePallet { get; set; }
+
+        public string? PalletNo { get; set; }
+
+        public long TaskId { get; set; }
+
+        public long WmsTaskId { get; set; }
+
+        /// <summary>true=国内（扫追溯码），false=国外（扫箱码）。</summary>
+        public bool Domestic { get; set; }
+
+        /// <summary>模式名称：国内 / 国外。</summary>
+        public string Mode { get; set; } = "";
+
+        /// <summary>应扫的码类型：追溯码 / 箱码。</summary>
+        public string CodeType { get; set; } = "";
+
+        public int PlanQuantity { get; set; }
+
+        public int ScannedQuantity { get; set; }
+
+        /// <summary>当前托盘待补发的 NG 记录数量。</summary>
+        public int PendingNgCount { get; set; }
+    }
+
+    /// <summary>扫码枪补发/补箱请求：只上送站群和扫到的码。</summary>
+    public sealed class ScanGunReportRequest
+    {
+        public int StationGroup { get; set; }
+
+        public string Code { get; set; } = "";
+
+        /// <summary>可选托盘号，用于现场核对；不填时按站群活动托盘处理。</summary>
+        public string? PalletNo { get; set; }
+    }
+
+    /// <summary>扫码枪补发/补箱处理结果。</summary>
+    public sealed class ScanGunReportResult
+    {
+        public bool Success { get; set; }
+
+        public int Code { get; set; }
+
+        public string Message { get; set; } = "";
+
+        public long RecordId { get; set; }
+
+        /// <summary>补发（命中 NG 记录）/ 上传（漏扫新增记录）。</summary>
+        public string Action { get; set; } = "";
+
+        public string? PalletNo { get; set; }
+
+        /// <summary>本次写入 PLC 的结果：0 未写，1 合格，2 不合格。</summary>
+        public int PlcResult { get; set; }
+
+        public string Mode { get; set; } = "";
+
+        public int PlanQuantity { get; set; }
+
+        public int ScannedQuantity { get; set; }
     }
 }

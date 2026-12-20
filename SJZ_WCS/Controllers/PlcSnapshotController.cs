@@ -1,6 +1,7 @@
 using Interface.PLC;
 using Microsoft.AspNetCore.Mvc;
 using Model.PLC;
+using Service.Protocol;
 
 namespace SJZ_WCS.Controllers
 {
@@ -42,7 +43,14 @@ namespace SJZ_WCS.Controllers
                 return NotFound(new { success = false, message = "PLC " + name + " 还没有采集数据，请确认已配置且 PLC 后台服务已启动" });
             }
 
-            return Ok(new { success = true, item = snapshot });
+            // item 保留英文模型供程序使用；db600Cn/db500Cn 是前端显示用的中文视图。
+            return Ok(new
+            {
+                success = true,
+                item = snapshot,
+                db600Cn = snapshot.Db600 == null ? null : PLCDb600Codec.ToChineseModel(snapshot.Db600),
+                db500Cn = snapshot.Db500 == null ? null : PLCDb500Codec.ToChineseModel(snapshot.Db500)
+            });
         }
     }
 }

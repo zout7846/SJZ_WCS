@@ -81,8 +81,15 @@ namespace Model.Entities
         /// <summary>本任务去重后的视觉识别成功箱数，用于与计划和 PLC 实际箱数核对。</summary>
         public int visionscancount { get; set; }
 
+        /// <summary>该托盘在拆垛数量台账上的 WMS 已确认上传数量，仅列表展示用，不入库。</summary>
+        [SugarColumn(IsIgnore = true)]
+        public int wmsuploadcount { get; set; }
+
         /// <summary>拆垛检验结果。0 表示待判定，1 表示合格，2 表示不合格。</summary>
         public short inspectionresult { get; set; }
+
+        /// <summary>拆垛检验结单后是否已向 DB500 写拆垛完成上位机确认信号和收到标志。0 未写，1 已写。</summary>
+        public int completeconfirmed { get; set; }
 
         /// <summary>零拆空托确认状态。0 为未报警，1 为等待人工核对，2 为人工已恢复并允许按空托处理。</summary>
         public int zeroremainderstate { get; set; }

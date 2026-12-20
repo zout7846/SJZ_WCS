@@ -52,6 +52,10 @@ namespace Model.Entities
         [SugarColumn(Length = 64)]
         public string sourceip { get; set; } = "";
 
+        // 扫码来源：视觉 / 扫码枪补发 / 扫码枪上传。历史记录默认视觉。
+        [SugarColumn(Length = 16, IsNullable = false, DefaultValue = "视觉")]
+        public string scansource { get; set; } = "视觉";
+
         // 服务器接收时间
         public DateTime receivedat { get; set; } = DateTime.Now;
 
@@ -62,5 +66,23 @@ namespace Model.Entities
         // 当前处理结果说明，便于操作员判断是否需要人工补发。
         [SugarColumn(Length = 255, IsNullable = true)]
         public string? processmessage { get; set; }
+
+        // 视觉超时重试的累计次数。重复上报只在原记录上累加，不再新增扫码记录。
+        public int retrycount { get; set; }
+
+        // WMS 最近一次监管码上报返回的累计确认数量，用于零拆回库发车前校验。
+        [SugarColumn(IsNullable = true)]
+        public int? wmsconfirmedquantity { get; set; }
+
+        // WMS 最近一次监管码上报返回的剩余数量。
+        [SugarColumn(IsNullable = true)]
+        public int? wmsremainingquantity { get; set; }
+
+        // 1 表示本站群前一托盘上报未完成，PLC 结果暂缓下发，待前托完成后补写。
+        public int plcpending { get; set; }
+
+        // 本次应写入 PLC 的结果：0 未决定，1 合格，2 不合格。
+        // WMS 有明确结论后先记录，PLC 写失败或前序未完成时由后台按该值补写。
+        public int plcresult { get; set; }
     }
 }

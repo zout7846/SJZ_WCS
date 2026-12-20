@@ -34,6 +34,8 @@ public sealed class RgvDispatchRequest
     // false=首次接货下发；true=同一任务接货后响应 PLC 的送货申请。
     public bool IsDelivery { get; set; }
     public bool IsResend { get; set; }
+    // 本任务托盘号。车辆回显任务号异常时按 DB22 托盘码认定同一任务，避免整条线卡在握手。
+    public string? PalletNo { get; set; }
 }
 
 /// <summary>单次完整采集结果；失败时整体替换，防止沿用上次成功的数据判定空闲。</summary>

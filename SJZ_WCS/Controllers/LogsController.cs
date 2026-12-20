@@ -34,8 +34,13 @@ namespace SJZ_WCS.Controllers
         /// </summary>
         /// <param name="category">日志分类：1系统 2WMS 3RGV 4PLC 5用户操作</param>
         /// <param name="riskLevel">风险等级：1低 2中 3高</param>
-        /// <param name="module">模块（精确匹配），如 "API"、"PLC/PLC1"</param>
+        /// <param name="actionName">动作（精确匹配），WMS 交互日志里即接口类型</param>
+        /// <param name="httpStatus">按内容中的 HTTP 状态筛选，如 200</param>
+        /// <param name="excludeHttpStatus">true 表示排除该 HTTP 状态（配合 httpStatus 使用）</param>
         /// <param name="keyword">关键字（在摘要和明细里模糊匹配）</param>
+        /// <param name="excludeKeyword">排除关键字：摘要和明细都不包含该内容的日志才返回</param>
+        /// <param name="target">对象（托盘号、任务号等）模糊匹配</param>
+        /// <param name="success">结果：true 只看成功，false 只看失败</param>
         /// <param name="from">起始时间（含）</param>
         /// <param name="to">结束时间（含）</param>
         /// <param name="page">页码，从 1 开始</param>
@@ -46,7 +51,12 @@ namespace SJZ_WCS.Controllers
             [FromQuery] LogRiskLevel? riskLevel = null,
             [FromQuery] string? module = null,
             [FromQuery(Name = "action")] string? actionName = null,
+            [FromQuery] int? httpStatus = null,
+            [FromQuery] bool excludeHttpStatus = false,
             [FromQuery] string? keyword = null,
+            [FromQuery] string? excludeKeyword = null,
+            [FromQuery] string? target = null,
+            [FromQuery] bool? success = null,
             [FromQuery] DateTime? from = null,
             [FromQuery] DateTime? to = null,
             [FromQuery] int page = 1,
@@ -61,9 +71,28 @@ namespace SJZ_WCS.Controllers
             if (riskLevel.HasValue) query = query.Where(x => x.risklevel == riskLevel.Value);
             if (!string.IsNullOrWhiteSpace(module)) query = query.Where(x => x.module == module);
             if (!string.IsNullOrWhiteSpace(actionName)) query = query.Where(x => x.action == actionName);
+            if (httpStatus.HasValue)
+            {
+                string marker = "HTTP " + httpStatus.Value;
+                query = excludeHttpStatus
+                    ? query.Where(x => !x.content.Contains(marker))
+                    : query.Where(x => x.content.Contains(marker));
+            }
             if (!string.IsNullOrWhiteSpace(keyword))
             {
                 query = query.Where(x => x.content.Contains(keyword!) || x.detail.Contains(keyword!));
+            }
+            if (!string.IsNullOrWhiteSpace(excludeKeyword))
+            {
+                query = query.Where(x => !x.content.Contains(excludeKeyword!) && !x.detail.Contains(excludeKeyword!));
+            }
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                query = query.Where(x => x.target.Contains(target!));
+            }
+            if (success.HasValue)
+            {
+                query = query.Where(x => x.success == success.Value);
             }
 
             if (from.HasValue) query = query.Where(x => x.createdtime >= from.Value);
@@ -93,6 +122,33 @@ namespace SJZ_WCS.Controllers
             SysLog? log = _db.Queryable<SysLog>().First(x => x.id == id);
             if (log == null) return NotFound($"未找到日志：{id}");
             return Ok(log);
+        }
+
+        /// <summary>查询某分类下已出现过的动作列表（动作下拉用）。</summary>
+        /// <param name="category">日志分类；为空查全部分类</param>
+        /// <param name="module">模块（精确匹配），用于联动缩小动作范围</param>
+        [HttpGet("actions")]
+        public ActionResult GetActions([FromQuery] LogCategory? category = null,
+            [FromQuery] string? module = null)
+        {
+            ISugarQueryable<SysLog> query = _db.Queryable<SysLog>();
+            if (category.HasValue) query = query.Where(x => x.logcategory == category.Value);
+            if (!string.IsNullOrWhiteSpace(module)) query = query.Where(x => x.module == module);
+            List<string> actions = query.GroupBy(x => x.action).Select(x => x.action).ToList();
+            actions.Sort(StringComparer.Ordinal);
+            return Ok(actions);
+        }
+
+        /// <summary>查询某分类下已出现过的模块列表（模块下拉用）。</summary>
+        /// <param name="category">日志分类；为空查全部分类</param>
+        [HttpGet("modules")]
+        public ActionResult GetModules([FromQuery] LogCategory? category = null)
+        {
+            ISugarQueryable<SysLog> query = _db.Queryable<SysLog>();
+            if (category.HasValue) query = query.Where(x => x.logcategory == category.Value);
+            List<string> modules = query.GroupBy(x => x.module).Select(x => x.module).ToList();
+            modules.Sort(StringComparer.Ordinal);
+            return Ok(modules);
         }
 
         /// <summary>

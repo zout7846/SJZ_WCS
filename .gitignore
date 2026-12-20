@@ -361,3 +361,11 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# 本地发布/临时构建产物与工具缓存，不纳入版本库
+tmp/
+SJZ_WCS/publish_tmp/
+.trae/
+
+# 工具压缩包不纳入版本库
+*.zip

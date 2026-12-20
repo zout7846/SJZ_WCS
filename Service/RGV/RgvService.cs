@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net.Sockets;
 using Interface.Logs;
@@ -17,7 +16,7 @@ namespace Service.RGV;
 /// </summary>
 public sealed class RgvService : IRgvService
 {
-    private const byte GoToSafePosition = 1; // DB21.DBD16 命令值 1，去设备预设的安全位置。
+    private const byte GoToSafePosition = 1; // DB21.DBB14 命令值 1，去设备预设的安全位置。
 
     private readonly IPlcService _plc;
     private readonly ILogService _logs;
@@ -26,6 +25,9 @@ public sealed class RgvService : IRgvService
     private readonly ConcurrentDictionary<string, RgvScannerConnection> _scanners = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, RgvSnapshot> _snapshots = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
+    // 状态采集日志按车号限流，避免链路抖动时每条报文都写一条 syslog。
+    private static readonly TimeSpan StateLogInterval = TimeSpan.FromSeconds(10);
+    private readonly ConcurrentDictionary<string, DateTime> _lastStateLogAt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>连接仍由 PLC 后台管理；这里只管理 RGV 专用协议。</summary>
     public RgvService(IPlcService plc, ILogService logs, IConfiguration configuration)
@@ -67,20 +69,22 @@ public sealed class RgvService : IRgvService
     }
 
     /// <summary>确认当前车载任务已接货，再取同一次接货的 DB22 条码。</summary>
-    public async Task<string> ReadPalletNoAsync(string name, int expectedTaskNo, CancellationToken cancellationToken = default)
+    public async Task<string> ReadPalletNoAsync(string name, int expectedTaskNo, CancellationToken cancellationToken = default,
+        string? expectedPalletNo = null)
     {
         RgvSnapshot snapshot = await RefreshAsync(name, cancellationToken);
-        if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Status?.TaskNo != expectedTaskNo
-            || snapshot.Status.GoodsState != 2 || snapshot.Feedback?.DeliverRequest != 1)
+        if (!snapshot.IsFresh || !snapshot.Connected || !IsSameTask(snapshot, expectedTaskNo, expectedPalletNo)
+            || snapshot.Status?.GoodsState != 2 || snapshot.Feedback?.DeliverRequest != 1)
             throw new InvalidOperationException("等待本任务接货完成且RGV申请送货");
         if (string.IsNullOrWhiteSpace(snapshot.Feedback.PalletNo))
             throw new InvalidOperationException("等待DB22有效托盘码");
+        LogTaskNoFallback(name, snapshot, expectedTaskNo, expectedPalletNo);
         return snapshot.Feedback.PalletNo;
     }
 
     /// <summary>确认接货完成后短连本车相机。扫码前后都核对车载任务和 DB22。</summary>
     public async Task<RgvPickupCodes> ReadPickupCodesAsync(string name, int expectedTaskNo,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? expectedPalletNo = null)
     {
         PlcConfig config = RequireRgv(name);
         RgvScannerConnection scanner = _scanners.GetOrAdd(config.Name, _ => new RgvScannerConnection());
@@ -88,7 +92,7 @@ public sealed class RgvService : IRgvService
         await scanner.Gate.WaitAsync(cancellationToken);
         try
         {
-            string plcCode = await CheckPickupAsync(config.Name, expectedTaskNo, null, cancellationToken);
+            string plcCode = await CheckPickupAsync(config.Name, expectedTaskNo, null, cancellationToken, expectedPalletNo);
             if (!TryGetScannerEndpoint(config.Name, out string address, out int port))
                 throw new RgvPickupScanException("本车 TCP 相机端点未配置或与其他车辆重复", plcCode, null);
 
@@ -109,7 +113,8 @@ public sealed class RgvService : IRgvService
             }
 
             // 相机等待期间车载状态可能变化，不能用旧任务的应答给新任务验收。
-            string current = await CheckPickupAsync(config.Name, expectedTaskNo, tcpCode, cancellationToken);
+            string current = await CheckPickupAsync(config.Name, expectedTaskNo, tcpCode, cancellationToken,
+                expectedPalletNo);
             if (scanError != null)
                 throw new RgvPickupScanException(scanError, current, tcpCode);
             if (string.IsNullOrWhiteSpace(current))
@@ -122,17 +127,87 @@ public sealed class RgvService : IRgvService
     }
 
     private async Task<string> CheckPickupAsync(string name, int expectedTaskNo, string? tcpCode,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? expectedPalletNo = null)
     {
         RgvSnapshot snapshot = await RefreshAsync(name, cancellationToken);
-        if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Status?.TaskNo != expectedTaskNo
-            || snapshot.Status.GoodsState != 2 || snapshot.Feedback == null
+        if (!snapshot.IsFresh || !snapshot.Connected || !IsSameTask(snapshot, expectedTaskNo, expectedPalletNo)
+            || snapshot.Status?.GoodsState != 2 || snapshot.Feedback == null
             || snapshot.Feedback.DeliverRequest != 1 && (snapshot.Status.Alarm == 0 && snapshot.Command?.Response != 2))
             throw new InvalidOperationException("等待本任务接货完成且 RGV 申请送货");
         string plcCode = snapshot.Feedback.PalletNo;
         if (snapshot.Status.Alarm != 0 || snapshot.Command?.Response == 2)
             throw new RgvPickupScanException("RGV 接货识别异常", plcCode, tcpCode);
+        LogTaskNoFallback(name, snapshot, expectedTaskNo, expectedPalletNo);
         return plcCode;
+    }
+
+    /// <summary>
+    /// 车辆回显任务号一致；不一致时用 DB22 托盘码兜底认定同一任务。
+    /// 车上有货且托盘号与本任务一致，按本任务继续接货核验是安全的。
+    /// </summary>
+    private static bool IsSameTask(RgvSnapshot snapshot, int expectedTaskNo, string? expectedPalletNo)
+    {
+        if (snapshot.Status?.TaskNo == expectedTaskNo) return true;
+        if (string.IsNullOrWhiteSpace(expectedPalletNo) || string.IsNullOrWhiteSpace(snapshot.Feedback?.PalletNo))
+            return false;
+        return string.Equals(snapshot.Feedback.PalletNo.Trim(), expectedPalletNo.Trim(), StringComparison.Ordinal);
+    }
+
+    /// <summary>用了托盘号兜底就留一条告警日志，便于追查车辆任务号为什么对不上。</summary>
+    private void LogTaskNoFallback(string name, RgvSnapshot snapshot, int expectedTaskNo, string? expectedPalletNo)
+    {
+        if (snapshot.Status?.TaskNo == expectedTaskNo || string.IsNullOrWhiteSpace(expectedPalletNo)) return;
+        WriteLog(name, "任务号异常",
+            "车辆回显任务号 " + (snapshot.Status?.TaskNo.ToString() ?? "未知") + " 与任务 " + expectedTaskNo
+            + " 不一致，已按 DB22 托盘码 " + (snapshot.Feedback?.PalletNo ?? "") + " 认定本任务");
+    }
+
+    /// <summary>
+    /// 异常点人工核验：车辆在安全检查口停稳载货时直接触发本车相机扫码，
+    /// 不参考接货/送货申请；扫码前后都核对车载任务和货物状态，避免把其他任务的结果当作本次核验。
+    /// </summary>
+    public async Task<string> ScanPalletAtFaultAsync(string name, int expectedTaskNo, CancellationToken token)
+    {
+        PlcConfig config = RequireRgv(name);
+        RgvSnapshot snapshot = await RefreshAsync(name, token);
+        if (!snapshot.IsFresh || !snapshot.Connected
+            || snapshot.Status is not { GoodsState: 2, RunState: 0 } status || status.TaskNo != expectedTaskNo)
+            throw new InvalidOperationException("等待RGV在安全检查口停稳并确认载货");
+
+        RgvScannerConnection scanner = _scanners.GetOrAdd(config.Name, _ => new RgvScannerConnection());
+        // 与接货扫码共用同一把车锁：同一时间只允许一个 TCP 扫码连接。
+        await scanner.Gate.WaitAsync(token);
+        try
+        {
+            if (!TryGetScannerEndpoint(config.Name, out string address, out int port))
+                throw new InvalidOperationException("本车 TCP 相机端点未配置或与其他车辆重复");
+
+            int timeoutMs = Math.Clamp(_configuration.GetValue("RgvSettings:ScannerTimeoutMs", 2000), 100, 30000);
+            string? code = null;
+            string? error = null;
+            try
+            {
+                code = await scanner.ScanAsync(address, port, timeoutMs, token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                error = "TCP 相机触发或接收超时";
+            }
+            catch (Exception ex) when (ex is SocketException or IOException)
+            {
+                error = "TCP 扫码异常：" + ex.Message;
+            }
+
+            RgvSnapshot current = await RefreshAsync(name, token);
+            bool stillAtFault = current.IsFresh && current.Connected
+                && current.Status is { GoodsState: 2, RunState: 0 } now && now.TaskNo == expectedTaskNo;
+            WriteLog(config.Name, "异常点扫码",
+                "托盘=" + (string.IsNullOrWhiteSpace(code) ? "未取得" : code) + (error == null ? "" : "；" + error),
+                success: error == null && stillAtFault);
+            if (error != null || !stillAtFault) return "";
+            return (code ?? "").Trim();
+        }
+        finally { scanner.Gate.Release(); }
     }
 
     public async Task RequestPickupResetAsync(string name, int expectedTaskNo, CancellationToken token)
@@ -144,15 +219,16 @@ public sealed class RgvService : IRgvService
         try
         {
             RgvSnapshot snapshot = await ReadCoreAsync(config, token);
-            if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Command == null
-                || snapshot.Status is not { GoodsState: 2, RunState: 0 } status
-                || status.TaskNo != expectedTaskNo)
+            if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Status is not { GoodsState: 2, RunState: 0 } status
+                || status.TaskNo != expectedTaskNo || snapshot.Command?.TaskNo != expectedTaskNo)
                 throw new InvalidOperationException("等待原车载任务停稳并确认仍有货");
             if (snapshot.Command.Response == 3) return;
+            // 车辆已停稳载货时 response=1 表示原任务已发布但车辆未回清，允许继续复位，
+            // 否则接货异常会一直卡在“等待 RGV 消费当前下发指令”。
             if (snapshot.Command.Response is not (0 or 1 or 2))
                 throw new InvalidOperationException("等待 RGV 消费当前下发指令");
 
-            // DB21.DBW0 写 3 复位，保留预留、任务号和接送货地址。
+            // DB21.DBW0 写 3 复位，保留任务号和接送货地址；响应按大端 INT 写入，与采集解码保持一致。
             PlcWriteResult result = await _plc.WriteDbAsync(config.Name, config.Rgv.CommandDbNumber, RgvCodec.CommandResponseOffset, [0, 3], token);
             if (!result.Success) throw new IOException("RGV 复位请求失败：" + result.ErrorMessage);
             _snapshots[config.Name] = Empty(config, "等待 RGV 复位回执");
@@ -169,15 +245,15 @@ public sealed class RgvService : IRgvService
         try
         {
             RgvSnapshot snapshot = await ReadCoreAsync(config, token);
-            if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Command == null
-                || snapshot.Status is not { GoodsState: 2, RunState: 0 } status
-                || status.TaskNo != expectedTaskNo)
+            if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Status is not { GoodsState: 2, RunState: 0 } status
+                || status.TaskNo != expectedTaskNo || snapshot.Command?.TaskNo != expectedTaskNo)
                 throw new InvalidOperationException("等待原车载任务停稳并确认仍有货");
             if (snapshot.Command.Response == 2 && snapshot.Command.AvoidancePosition == GoToSafePosition) return;
+            // response=1 时车辆仍持有原任务但已停稳载货，允许补发异常响应，避免异常流程死等。
             if (snapshot.Command.Response is not (0 or 1 or 2))
                 throw new InvalidOperationException("等待 RGV 消费当前下发指令");
-            await WriteCommandAsync(config, RgvCodec.SafePositionOffset, [GoToSafePosition], token);
-            await WriteCommandAsync(config, RgvCodec.CommandResponseOffset, [0, 2], token); // 安全位置先写，异常响应最后发布。
+            await WriteCommandAsync(config, RgvCodec.SafePositionOffset, [0, 0, 0, GoToSafePosition], token);
+            await WriteCommandAsync(config, RgvCodec.CommandResponseOffset, [0, 2], token); // 避让任务先写，异常响应最后发布。
         }
         finally { gate.Release(); }
     }
@@ -217,7 +293,7 @@ public sealed class RgvService : IRgvService
 
     /// <summary>
     /// 下发一台 RGV 的任务：检查实时状态，写 DB21 的任务号及本阶段目标，
-    /// 读回核对后将 DB21.DBB0 置 1，保留 DBB1。
+    /// 读回核对后将 DB21.DBW0 置 1，保留 DBB2~3。
     /// </summary>
     /// <param name="name">数据库配置的车号，例如 RGV01。</param>
     /// <param name="request">任务号、接货地、送货地及接货或送货阶段。</param>
@@ -249,16 +325,19 @@ public sealed class RgvService : IRgvService
 
             if (request.IsResend)
             {
-                // PLC 发出 DB22.DBB14=1 才能重发。沿用当前任务号和路线。
-                if (feedback.ResendRequest != 1 || command.Response is not (0 or 1)
-                    || status.TaskNo != request.TaskNo
-                    || (command.TaskNo != 0 && command.TaskNo != request.TaskNo)
+                // PLC 发出 DB22.DBB14=1 才能重发。部分车复位后只发送货申请(DB22.13=1)且不置重发位，
+                // 此时按送货申请放行，避免接货异常永久卡在握手；复位回执 3 允许直接覆盖下发。
+                bool resendReady = feedback.ResendRequest == 1
+                    || (request.IsDelivery && feedback.DeliverRequest == 1);
+                if (!resendReady || command.Response is not (0 or 1 or 3)
+                    || !TaskMatches(status, feedback, request) || command.TaskNo != request.TaskNo
                     || status.GoodsState != (request.IsDelivery ? 2 : 1))
                     return new(false, "等待同任务的避让重发握手");
             }
             else if (request.IsDelivery)
             {
-                if (command.Response is not (0 or 1) || feedback.ResendRequest != 0 || status.TaskNo != request.TaskNo
+                if (command.Response is not (0 or 1) || feedback.ResendRequest != 0
+                    || !TaskMatches(status, feedback, request)
                     || status.GoodsState != 2 || feedback.DeliverRequest != 1)
                     return new(false, "等待同任务有货且申请送货");
             }
@@ -268,20 +347,23 @@ public sealed class RgvService : IRgvService
             }
 
             int targetOffset = request.IsDelivery ? RgvCodec.DeliverStationOffset : RgvCodec.ReceiveStationOffset;
+            int otherOffset = request.IsDelivery ? RgvCodec.ReceiveStationOffset : RgvCodec.DeliverStationOffset;
             int target = request.IsDelivery ? request.DeliverStation : request.ReceiveStation;
             byte[] taskNumber = new byte[4];
             byte[] destination = new byte[4];
             S7Codec.WriteInt32(taskNumber, 0, request.TaskNo);
             S7Codec.WriteInt32(destination, 0, target);
             writeStarted = true;
-            // 空闲时 1 表示就绪。先把它置 0，再写载荷，防止 PLC 把半份报文当成新任务。
-            if (command.Response == 1)
+            // 空闲时 1 表示就绪。先把它置 0，再写载荷，防止 PLC 把半份报文当成新任务；
+            // 复位回执 3 也要先清 0，读回校验才可能通过。
+            if (command.Response is 1 or 3)
             {
                 var begin = await _plc.WriteDbAsync(name, config.Rgv.CommandDbNumber, RgvCodec.CommandResponseOffset, [0, 0], cancellationToken);
                 if (!begin.Success) return new(false, "RGV 就绪标志切换结果待核对：" + begin.ErrorMessage, CommunicationFailure: true);
             }
-            // 接货只写接货目的地，送货只写送货目的地，不触碰另一阶段的地址。
+            // 一次性只发接货或送货：只写本阶段目标，另一阶段清 0，避免两条路线同时下发。
             await WriteCommandAsync(config, RgvCodec.CommandTaskOffset, taskNumber, cancellationToken);
+            await WriteCommandAsync(config, otherOffset, new byte[4], cancellationToken);
             await WriteCommandAsync(config, targetOffset, destination, cancellationToken);
             RgvCommandData readBack = RgvCodec.DecodeCommand(await ReadAsync(config, config.Rgv.CommandDbNumber, RgvCodec.CommandLength, cancellationToken));
             if (readBack.TaskNo != request.TaskNo || (request.IsDelivery ? readBack.DeliverStation : readBack.ReceiveStation) != target
@@ -291,8 +373,6 @@ public sealed class RgvService : IRgvService
             var published = await _plc.WriteDbAsync(name, config.Rgv.CommandDbNumber, RgvCodec.CommandResponseOffset, [0, 1], cancellationToken);
             if (!published.Success)
                 return new(false, "下发完成标志写入结果不确定，请先采集设备状态，禁止盲目重发：" + published.ErrorMessage, CommunicationFailure: true);
-            // RGV 接收任务后会在 DB20 回显任务号；确认接收后再清任务号/目的地并恢复就绪。
-            await ClearCommandAfterAcceptedAsync(config, request.TaskNo, cancellationToken);
             WriteLog(config.Name, "任务下发", $"RGV任务 {request.TaskNo}，接货 {request.ReceiveStation}，送货 {request.DeliverStation}，送货阶段={request.IsDelivery}");
             return new(true, "任务已写入并置下发完成；尚不代表 PLC 已接收或任务已完成");
         }
@@ -310,38 +390,35 @@ public sealed class RgvService : IRgvService
         }
     }
 
-    /// <summary>RGV 接收任务后在 DB20 回显任务号，确认后清任务号/两个目的地，并把 DB21.0 恢复为 1 表示可下发下一单。</summary>
-    private async Task ClearCommandAfterAcceptedAsync(PlcConfig config, int taskNo, CancellationToken token)
+    /// <summary>
+    /// 本阶段完成后的 DB21 清理：接货完成只清接货地和送货地，任务号保留给送货阶段；
+    /// 送货完成连任务号一起清。清理前核对 DB21 任务号，避免清掉车辆正在执行的新任务。
+    /// </summary>
+    public async Task ClearCompletedStageAsync(string name, int taskNo, bool delivery, CancellationToken token = default)
     {
-        for (int attempt = 0; attempt < 10; attempt++)
+        PlcConfig config = RequireRgv(name);
+        if (!config.Rgv.WriteEnabled) throw new InvalidOperationException("当前 RGV 写入未启用");
+        SemaphoreSlim gate = _gates.GetOrAdd(config.Name, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(token);
+        try
         {
-            await Task.Delay(200, token);
-            byte[] status = await ReadAsync(config, config.Rgv.StatusDbNumber, RgvCodec.StatusLength, token);
-            if (!TaskAccepted(status, taskNo)) continue;
+            RgvSnapshot snapshot = await ReadCoreAsync(config, token);
+            if (!snapshot.IsFresh || !snapshot.Connected || snapshot.Command == null)
+                throw new IOException("等待 " + name + " 实时状态：" + snapshot.Error);
+            if (taskNo > 0 && snapshot.Command.TaskNo != taskNo)
+                throw new InvalidOperationException("DB21 任务号 " + snapshot.Command.TaskNo + " 与完成任务 " + taskNo + " 不一致，未清理");
 
-            // 任务号 + 接货地 + 送货地一起清零，避免滞留旧路线。
-            PlcWriteResult cleared = await _plc.WriteDbAsync(config.Name, config.Rgv.CommandDbNumber,
-                RgvCodec.CommandTaskOffset, new byte[12], token);
-            if (!cleared.Success)
-            {
-                WriteLog(config.Name, "任务接收", $"RGV已接收任务 {taskNo}，但任务号和目的地清0失败：{cleared.ErrorMessage}", false);
-                return;
-            }
+            int offset = delivery ? RgvCodec.CommandTaskOffset : RgvCodec.ReceiveStationOffset;
+            int length = delivery ? 12 : 8; // 送货清任务号+两个目的地；接货只清两个目的地。
+            PlcWriteResult cleared = await _plc.WriteDbAsync(config.Name, config.Rgv.CommandDbNumber, offset, new byte[length], token);
+            if (!cleared.Success) throw new IOException("DB21 清理失败：" + cleared.ErrorMessage);
+            // 就绪标志恢复为 1，响应按大端 INT 写入，避免采集按 INT 解码时报协议错误。
             PlcWriteResult ready = await _plc.WriteDbAsync(config.Name, config.Rgv.CommandDbNumber,
                 RgvCodec.CommandResponseOffset, [0, 1], token);
-            if (ready.Success)
-                WriteLog(config.Name, "任务接收", $"RGV已接收任务 {taskNo}，DB21 任务号/目的地已清0，就绪标志=1");
-            else
-                WriteLog(config.Name, "任务接收", $"RGV已接收任务 {taskNo}，任务号/目的地已清0，但就绪标志恢复失败：{ready.ErrorMessage}", false);
-            return;
+            if (!ready.Success) throw new IOException("DB21 就绪标志恢复失败：" + ready.ErrorMessage);
+            WriteLog(config.Name, "任务完成", $"任务 {taskNo} {(delivery ? "送货" : "接货")}完成，DB21 已清理");
         }
-        WriteLog(config.Name, "任务接收", $"任务 {taskNo} 已发布，2 秒内未检测到 DB20 任务号回显，暂不清0", false);
-    }
-
-    /// <summary>现场 DB20 在偏移 6 回显任务号；回显一致或设备接收状态置位即认为 RGV 已接收。</summary>
-    private static bool TaskAccepted(byte[] status, int taskNo)
-    {
-        return BinaryPrimitives.ReadInt32BigEndian(status.AsSpan(6, 4)) == taskNo || status[16] != 0;
+        finally { gate.Release(); }
     }
 
     /// <summary>失败也发布新快照；DB20 可单独监控，未确认任务/反馈映射时不读取这些地址。</summary>
@@ -406,9 +483,30 @@ public sealed class RgvService : IRgvService
             && (command.ReceiveStation == request.ReceiveStation || command.ReceiveStation == 0);
     }
 
-    /// <summary>采集错误只在原因改变时记录；日志服务异常不能把已经成功的设备写入报告成失败。</summary>
+    /// <summary>
+    /// 车辆回显任务号一致；不一致时用 DB22 托盘码兜底认定同一任务。
+    /// 车上有货且托盘号对得上，继续送货是安全的，避免车辆任务号异常把整条线卡死。
+    /// </summary>
+    private static bool TaskMatches(RgvStatusData status, RgvFeedbackData feedback, RgvDispatchRequest request)
+    {
+        if (status.TaskNo == request.TaskNo) return true;
+        if (string.IsNullOrWhiteSpace(request.PalletNo) || string.IsNullOrWhiteSpace(feedback.PalletNo)) return false;
+        return string.Equals(feedback.PalletNo.Trim(), request.PalletNo.Trim(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 采集错误只在原因改变时记录；日志服务异常不能把已经成功的设备写入报告成失败。
+    /// 状态采集类日志按车号限流：链路抖动时同一台车 10 秒内只记一条，避免把日志表刷满。
+    /// </summary>
     private void WriteLog(string name, string action, string content, bool success = true)
     {
+        if (action == "状态采集")
+        {
+            DateTime now = DateTime.Now;
+            if (_lastStateLogAt.TryGetValue(name, out DateTime last) && now - last < StateLogInterval)
+                return;
+            _lastStateLogAt[name] = now;
+        }
         LogRiskLevel riskLevel = LogRiskLevel.Low;
         if (success == false)
         {

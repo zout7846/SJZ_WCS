@@ -81,10 +81,37 @@ namespace SJZ_WCS.Controllers
             ScanReportResponse response = new ScanReportResponse();
             response.Success = true;
             response.Code = result.Code;
-            response.Message = "ok";
+            // 重复上报需要在消息里带出累计重试次数；正常上报仍返回 ok。
+            response.Message = result.Duplicate ? result.Message : "ok";
             response.Data = data;
 
             return Ok(response);
+        }
+
+        /// <summary>
+        /// 漏扫补录：托盘拆垛完成发现少扫时，按实际监管码补一条记录。
+        /// POST /api/scan/missing
+        /// </summary>
+        [HttpPost("missing")]
+        public async Task<IActionResult> Missing([FromBody] MissingScanRequest request,
+            CancellationToken cancellationToken)
+        {
+            string sourceIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
+            ScanReportResult result = await _scanRecordService.ReportMissingAsync(request, sourceIp, cancellationToken);
+            ScanReportResponse response = new ScanReportResponse
+            {
+                Code = result.Code,
+                Success = result.Success,
+                Message = result.Message,
+                Data = result.RecordId == 0 ? null : new ScanReportData
+                {
+                    RecordId = result.RecordId,
+                    Count = result.Count,
+                    Date = result.ReceivedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Duplicate = result.Duplicate
+                }
+            };
+            return StatusCode(result.Code, response);
         }
     }
 }

@@ -38,6 +38,8 @@ namespace Service.PLC
 
         // 自动重连时限制重复失败日志。
         private DateTime _lastConnectFailureLogAt = DateTime.MinValue;
+        // 连接成功日志同样限流：链路抖动时重连会频繁成功。
+        private DateTime _lastConnectSuccessLogAt = DateTime.MinValue;
 
         // 真实 S7 连接对象，首次连接成功前为 null
         private Plc? _plc;
@@ -200,8 +202,14 @@ namespace Service.PLC
                 string detail = "IP=" + Config.Ip + "; 端口=" + Config.Port
                     + "; 型号=" + Config.CpuType + "; 机架/插槽=" + Config.Rack + "/" + Config.Slot
                     + "; Ping=" + LastPingResult;
-                WriteDeviceLog(LogRiskLevel.Low, "Connect", "S7 连接成功", detail,
-                    success: true, elapsedMs: stopwatch.ElapsedMilliseconds);
+                // 断线抖动时重连会反复成功，成功日志同样按 30 秒限流，避免把日志表刷满。
+                DateTime now = DateTime.Now;
+                if (now - _lastConnectSuccessLogAt >= ConnectFailureLogInterval)
+                {
+                    _lastConnectSuccessLogAt = now;
+                    WriteDeviceLog(LogRiskLevel.Low, "Connect", "S7 连接成功", detail,
+                        success: true, elapsedMs: stopwatch.ElapsedMilliseconds);
+                }
                 return true;
             }
             catch (OperationCanceledException)
@@ -463,7 +471,7 @@ namespace Service.PLC
                 {
                     WriteDeviceLog(LogRiskLevel.Low, "ReadDb",
                         $"读取 DB{dbNumber} 成功，{result.Data.Length} 字节",
-                        $"DB{dbNumber}; 起始={startByte}; 长度={length}; 数据={Convert.ToHexString(result.Data)}",
+                        $"DB{dbNumber}; 起始={startByte}; 长度={length}; HEX={Convert.ToHexString(result.Data)}; ASCII=\"{ToAscii(result.Data)}\"",
                         success: true, elapsedMs: stopwatch.ElapsedMilliseconds);
                 }
 
@@ -523,7 +531,7 @@ namespace Service.PLC
                 {
                     WriteDeviceLog(LogRiskLevel.Low, "WriteDb",
                         $"写入 DB{dbNumber} 成功，{data.Length} 字节",
-                        $"DB{dbNumber}; 起始={startByte}; 数据={Convert.ToHexString(data)}",
+                        $"DB{dbNumber}; 起始={startByte}; HEX={Convert.ToHexString(data)}; ASCII=\"{ToAscii(data)}\"",
                         success: true, elapsedMs: stopwatch.ElapsedMilliseconds);
                 }
 
@@ -554,6 +562,17 @@ namespace Service.PLC
             }
 
             _plc = null;
+        }
+
+        /// <summary>报文按可打印 ASCII 渲染，不可见字节用点代替，便于人工阅读。</summary>
+        private static string ToAscii(byte[] data)
+        {
+            char[] chars = new char[data.Length];
+            for (int i = 0; i < data.Length; i++)
+            {
+                chars[i] = data[i] >= 32 && data[i] <= 126 ? (char)data[i] : '.';
+            }
+            return new string(chars);
         }
 
         /// <summary>

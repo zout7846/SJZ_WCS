@@ -578,8 +578,8 @@ namespace Service.PLC
                 case 3: return "出库口";
                 case 5: return "左侧拆垛位";
                 case 6: return "右侧拆垛位";
-                case 7: return "田字形叠盘机";
-                case 8: return "川字形叠盘机";
+                case 7: return "川字形叠盘机";
+                case 8: return "田字形叠盘机";
                 default: return "工位";
             }
         }

@@ -72,6 +72,8 @@ namespace SJZ_WCS.Config
                     db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN processstatus VARCHAR(32) NOT NULL DEFAULT '待转发'");
                 if (!db.DbMaintenance.IsAnyColumn("scanrecord", "processmessage", false))
                     db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN processmessage VARCHAR(255) NULL");
+                if (!db.DbMaintenance.IsAnyColumn("scanrecord", "retrycount", false))
+                    db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN retrycount INT NOT NULL DEFAULT 0");
             }
             else
             {
@@ -80,7 +82,51 @@ namespace SJZ_WCS.Config
 
             /// 实体建表：设备信息（拆垛 PLC / RGV）+ 系统日志 + PLC 发送缓存 + 拆垛任务 + 系统用户 + 信号点位配置
             db.CodeFirst.InitTables(typeof(PLCinfo), typeof(RGVinfo), typeof(SysLog), typeof(PlcSendMsg),
-                typeof(SysUser), typeof(Boxinfo), typeof(DestackerStationSetting), typeof(StackerStationSetting), typeof(PlcBusinessParameter), typeof(TaskPalletRecord));
+                typeof(SysUser), typeof(Boxinfo), typeof(DestackerStationSetting), typeof(StackerStationSetting),
+                typeof(PlcBusinessParameter), typeof(TaskPalletRecord), typeof(DestackQuantityRecord));
+
+            /// 出库进度报文要求完整写入日志，老库 syslog.detail 的 text 列需升级为 longtext
+            EnsureSysLogDetailLongText(db, logService);
+
+            // 已有拆垛数量表只补新增列：WMS 计划数量、WMS 上报成功标记。CodeFirst 不会给已存在的表补列。
+            if (db.DbMaintenance.IsAnyTable("destackquantity", false)
+                && !db.DbMaintenance.IsAnyColumn("destackquantity", "planquantity", false))
+                db.Ado.ExecuteCommand("ALTER TABLE destackquantity ADD COLUMN planquantity INT NOT NULL DEFAULT 0");
+            if (db.DbMaintenance.IsAnyTable("destackquantity", false)
+                && !db.DbMaintenance.IsAnyColumn("destackquantity", "wmsreportsuccess", false))
+                db.Ado.ExecuteCommand("ALTER TABLE destackquantity ADD COLUMN wmsreportsuccess INT NOT NULL DEFAULT 0");
+            if (db.DbMaintenance.IsAnyTable("destackquantity", false)
+                && !db.DbMaintenance.IsAnyColumn("destackquantity", "wmsconfirmedquantity", false))
+                db.Ado.ExecuteCommand("ALTER TABLE destackquantity ADD COLUMN wmsconfirmedquantity INT NULL");
+            if (db.DbMaintenance.IsAnyTable("destackquantity", false)
+                && !db.DbMaintenance.IsAnyColumn("destackquantity", "wmsremainingquantity", false))
+                db.Ado.ExecuteCommand("ALTER TABLE destackquantity ADD COLUMN wmsremainingquantity INT NULL");
+
+            // 扫码记录补充 WMS 回执数量：零拆回库发车前需校验确认数量与剩余数量。
+            if (db.DbMaintenance.IsAnyTable("scanrecord", false)
+                && !db.DbMaintenance.IsAnyColumn("scanrecord", "wmsconfirmedquantity", false))
+                db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN wmsconfirmedquantity INT NULL");
+            if (db.DbMaintenance.IsAnyTable("scanrecord", false)
+                && !db.DbMaintenance.IsAnyColumn("scanrecord", "wmsremainingquantity", false))
+                db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN wmsremainingquantity INT NULL");
+            if (db.DbMaintenance.IsAnyTable("scanrecord", false)
+                && !db.DbMaintenance.IsAnyColumn("scanrecord", "plcpending", false))
+                db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN plcpending INT NOT NULL DEFAULT 0");
+            if (db.DbMaintenance.IsAnyTable("scanrecord", false)
+                && !db.DbMaintenance.IsAnyColumn("scanrecord", "plcresult", false))
+                db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN plcresult INT NOT NULL DEFAULT 0");
+            // 扫码来源：视觉 / 扫码枪补发 / 扫码枪上传。历史记录统一回填为视觉。
+            if (db.DbMaintenance.IsAnyTable("scanrecord", false)
+                && !db.DbMaintenance.IsAnyColumn("scanrecord", "scansource", false))
+                db.Ado.ExecuteCommand("ALTER TABLE scanrecord ADD COLUMN scansource VARCHAR(16) NOT NULL DEFAULT '视觉'");
+
+            // 漏扫锁定：拆垛完成发现缺口后锁定台账，后续扫码不再绑定该托盘，等待人工补录。
+            if (db.DbMaintenance.IsAnyTable("destackquantity", false)
+                && !db.DbMaintenance.IsAnyColumn("destackquantity", "scanlocked", false))
+                db.Ado.ExecuteCommand("ALTER TABLE destackquantity ADD COLUMN scanlocked INT NOT NULL DEFAULT 0");
+            if (db.DbMaintenance.IsAnyTable("destackquantity", false)
+                && !db.DbMaintenance.IsAnyColumn("destackquantity", "scanstatus", false))
+                db.Ado.ExecuteCommand("ALTER TABLE destackquantity ADD COLUMN scanstatus VARCHAR(32) NULL");
 
             if (!db.DbMaintenance.IsAnyTable("StationView", false))
             {
@@ -97,13 +143,13 @@ namespace SJZ_WCS.Config
 
             try
             {
-                EnsureBoxSpecNameUniqueIndex(db);
+                EnsureBoxMaterialCodeUniqueIndex(db);
             }
             catch (Exception ex)
             {
                 // 不影响设备初始化；纸箱接口会在约束就绪前拒绝新增。
                 logService.WriteException(LogCategory.System, LogRiskLevel.High, "数据库初始化", "BoxIndex",
-                    "纸箱规格名称唯一索引初始化失败，请检查历史重复名称", ex);
+                    "纸箱物料代码唯一索引初始化失败，请检查历史重复物料代码", ex);
             }
 
             /// 发送缓存表补列：plcsendmsg 可能已存在，CodeFirst 不会给旧表加新列
@@ -147,7 +193,7 @@ namespace SJZ_WCS.Config
             else if (db.Ado.GetInt("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'taskinfo' AND COLUMN_NAME = 'plcdata'") < 58)
                 db.Ado.ExecuteCommand("ALTER TABLE taskinfo MODIFY COLUMN plcdata VARBINARY(58) NULL");
 
-            foreach (string column in new[] { "pendingnextstep", "destackboxcount", "actualdestackcount", "visionscancount", "inspectionresult", "pickupfault", "pickupresetstep", "zeroremainderstate" })
+            foreach (string column in new[] { "pendingnextstep", "destackboxcount", "actualdestackcount", "visionscancount", "inspectionresult", "completeconfirmed", "pickupfault", "pickupresetstep", "zeroremainderstate" })
                 if (!db.DbMaintenance.IsAnyColumn("taskinfo", column, false))
                     db.Ado.ExecuteCommand("ALTER TABLE taskinfo ADD COLUMN " + column + " INT NOT NULL DEFAULT 0");
             foreach (string column in new[] { "pickuprgvcode", "pickuptcpcode", "pickupcorrectedcode" })
@@ -300,23 +346,55 @@ namespace SJZ_WCS.Config
             }
         }
 
-        /// <summary>给新旧纸箱表建立名称唯一索引；历史重复数据需人工处理，不自动删除。</summary>
-        public static void EnsureBoxSpecNameUniqueIndex(ISqlSugarClient db)
+        /// <summary>纸箱规格名称允许重复，仅物料代码保持唯一；同时清理旧的名称唯一索引。</summary>
+        public static void EnsureBoxMaterialCodeUniqueIndex(ISqlSugarClient db)
         {
-            const string indexName = "uk_boxinfo_boxspecname";
+            const string legacyNameIndex = "uk_boxinfo_boxspecname";
+            string legacySql = "SHOW INDEX FROM boxinfo WHERE Key_name = '" + legacyNameIndex + "'";
+            if (db.Ado.GetDataTable(legacySql).Rows.Count > 0)
+                db.Ado.ExecuteCommand($"ALTER TABLE boxinfo DROP INDEX {legacyNameIndex}");
+
+            const string indexName = "uk_boxinfo_materialcode";
             const string indexSql = "SHOW INDEX FROM boxinfo WHERE Key_name = '" + indexName + "' AND Non_unique = 0";
             if (db.Ado.GetDataTable(indexSql).Rows.Count > 0)
                 return;
 
             try
             {
-                db.Ado.ExecuteCommand($"CREATE UNIQUE INDEX {indexName} ON boxinfo (BoxSpecName)");
+                db.Ado.ExecuteCommand($"CREATE UNIQUE INDEX {indexName} ON boxinfo (MaterialCode)");
             }
             catch
             {
                 // 多实例同时初始化时，另一个实例可能已成功创建。
                 if (db.Ado.GetDataTable(indexSql).Rows.Count == 0)
                     throw;
+            }
+        }
+
+        /// <summary>
+        /// 老库 syslog.detail 是 text（约 64KB），存不下完整出库进度报文；幂等升级为 longtext。
+        /// </summary>
+        private static void EnsureSysLogDetailLongText(ISqlSugarClient db, ILogService logService)
+        {
+            try
+            {
+                var dt = db.Ado.GetDataTable(
+                    "SELECT DATA_TYPE FROM information_schema.COLUMNS " +
+                    "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'syslog' AND COLUMN_NAME = 'detail'");
+                if (dt.Rows.Count > 0
+                    && string.Equals(Convert.ToString(dt.Rows[0][0]), "longtext", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                db.Ado.ExecuteCommand("ALTER TABLE syslog MODIFY COLUMN detail LONGTEXT NOT NULL;");
+                logService.WriteSystem(LogRiskLevel.Low, "数据库初始化", "AlterColumn", "syslog.detail 已升级为 longtext");
+            }
+            catch (Exception ex)
+            {
+                // 升级失败不影响启动，但完整报文可能被列长度截断。
+                logService.WriteException(LogCategory.System, LogRiskLevel.Medium, "数据库初始化", "AlterColumn",
+                    "syslog.detail 升级 longtext 失败", ex);
             }
         }
 

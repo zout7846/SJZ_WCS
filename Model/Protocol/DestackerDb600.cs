@@ -1,6 +1,6 @@
 ﻿namespace Model.Protocol
 {
-    /// <summary>拆垛 DB600：PLC → WCS；完整读取 750 字节。地址来源：2026-12-05 拆垛 PLC 发送上位机数据 PDF。</summary>
+    /// <summary>拆垛 DB600：PLC → WCS；完整读取 794 字节。地址来源：2026-12-15 拆垛 PLC 发送上位机数据 PDF。</summary>
     public class DestackerDb600
     {
         // DB600 0.0，PLC 心跳；5Hz 时钟。
@@ -12,26 +12,50 @@
         // 出库顶升位申请[1]，起始字节 34。
         public DestackerOutboundPutInfo Outbound1 { get; set; } = new DestackerOutboundPutInfo();
 
-        // 拆垛完成托盘出申请[0]，起始字节 66。
-        public DestackerUnstackDonePutInfo UnstackDone0 { get; set; } = new DestackerUnstackDonePutInfo();
-
-        // 拆垛完成托盘出申请[1]，起始字节 112。
-        public DestackerUnstackDonePutInfo UnstackDone1 { get; set; } = new DestackerUnstackDonePutInfo();
-
-        // 垒盘空托盘入库申请[0]，起始字节 158。
-        public DestackerStackPutInfo Stack0 { get; set; } = new DestackerStackPutInfo();
-
-        // 垒盘空托盘入库申请[1]，起始字节 344。
-        public DestackerStackPutInfo Stack1 { get; set; } = new DestackerStackPutInfo();
-
-        // 拆垛位产品信息申请[0]，起始字节 530。
+        // 拆垛位产品信息申请[0]，起始字节 66。
         public DestackerProductRequestInfo ProductRequest0 { get; set; } = new DestackerProductRequestInfo();
 
-        // 拆垛位产品信息申请[1]，起始字节 558。
+        // 拆垛位产品信息申请[1]，起始字节 94。
         public DestackerProductRequestInfo ProductRequest1 { get; set; } = new DestackerProductRequestInfo();
 
-        // 586～729 字节为 PLC 实时填充的工位托盘号，键是工位号。
+        // 拆垛完成申请[0]，起始字节 122；结构与产品信息申请相同（左右托盘号 + 申请标志）。
+        public DestackerProductRequestInfo UnstackRequest0 { get; set; } = new DestackerProductRequestInfo();
+
+        // 拆垛完成申请[1]，起始字节 150。
+        public DestackerProductRequestInfo UnstackRequest1 { get; set; } = new DestackerProductRequestInfo();
+
+        // 拆垛完成托盘出申请[0]，起始字节 178。
+        public DestackerUnstackDonePutInfo UnstackDone0 { get; set; } = new DestackerUnstackDonePutInfo();
+
+        // 第一组拣选口空闲状态，222.0（6101）。
+        public bool PickStationIdle0 { get; set; }
+
+        // 拆垛完成托盘出申请[1]，起始字节 224。
+        public DestackerUnstackDonePutInfo UnstackDone1 { get; set; } = new DestackerUnstackDonePutInfo();
+
+        // 第二组拣选口空闲状态，268.0（6201）。
+        public bool PickStationIdle1 { get; set; }
+
+        // 垒盘空托盘入库申请[0]，起始字节 270。
+        public DestackerStackPutInfo Stack0 { get; set; } = new DestackerStackPutInfo();
+
+        // 垒盘空托盘入库申请[1]，起始字节 456。
+        public DestackerStackPutInfo Stack1 { get; set; } = new DestackerStackPutInfo();
+
+        // 642～785 字节为 PLC 实时填充的工位托盘号，键是工位号。
         public Dictionary<int, string> StationPalletNos { get; set; } = new Dictionary<int, string>();
+
+        // 安全门1状态，786.0（61站群）；1=打开，0=关闭。
+        public short SafetyDoor1Status { get; set; }
+
+        // 安全门1状态标志位，788.0；异常恢复时由 WCS 清0。
+        public short SafetyDoor1Flag { get; set; }
+
+        // 安全门2状态，790.0（62站群）；1=打开，0=关闭。
+        public short SafetyDoor2Status { get; set; }
+
+        // 安全门2状态标志位，792.0；异常恢复时由 WCS 清0。
+        public short SafetyDoor2Flag { get; set; }
 
     }
 
@@ -75,7 +99,7 @@
         // 左侧拆整盘拆零盘，偏移 2.0；1=整盘，2=零盘。
         public short LeftWholePallet { get; set; }
 
-        // 左侧托盘剩余箱数，偏移 4.0。
+        // 左侧已拆数量，偏移 4.0。
         public short LeftBoxCount { get; set; }
 
         // 左侧托盘类型，偏移 6.0。
@@ -93,7 +117,7 @@
         // 右侧拆整盘拆零盘，偏移 24.0；1=整盘，2=零盘。
         public short RightWholePallet { get; set; }
 
-        // 右侧托盘剩余箱数，偏移 26.0。
+        // 右侧已拆数量，偏移 26.0。
         public short RightBoxCount { get; set; }
 
         // 右侧托盘类型，偏移 28.0。
